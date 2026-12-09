@@ -11,16 +11,26 @@ export interface GoogleMapsStyleRule {
   stylers: Array<Record<string, string | number>>;
 }
 
-export interface GoogleMapsMapInstance {
-  setCenter(latLng: GoogleMapsLatLngLiteral): void;
-  setZoom(zoom: number): void;
-  panTo(latLng: GoogleMapsLatLngLiteral): void;
-  fitBounds(bounds: GoogleMapsBoundsInstance, padding?: number): void;
-  setOptions(options: Record<string, unknown>): void;
+export interface GoogleMapsLatLngObject {
+  lat(): number;
+  lng(): number;
 }
 
 export interface GoogleMapsBoundsInstance {
   extend(latLng: GoogleMapsLatLngLiteral): void;
+  getNorthEast(): GoogleMapsLatLngObject;
+  getSouthWest(): GoogleMapsLatLngObject;
+}
+
+export interface GoogleMapsMapInstance {
+  setCenter(latLng: GoogleMapsLatLngLiteral): void;
+  setZoom(zoom: number): void;
+  getZoom(): number | undefined;
+  getBounds(): GoogleMapsBoundsInstance | null | undefined;
+  panTo(latLng: GoogleMapsLatLngLiteral): void;
+  fitBounds(bounds: GoogleMapsBoundsInstance, padding?: number): void;
+  setOptions(options: Record<string, unknown>): void;
+  addListener(eventName: string, handler: () => void): { remove(): void };
 }
 
 export interface GoogleMapsMarkerInstance {
@@ -159,11 +169,29 @@ export function loadGoogleMapsApi(apiKey: string): Promise<GoogleMapsNamespace> 
   return loadingPromise;
 }
 
-export function buildPinSvgDataUrl(fillHex: string, ringHex: string, size = 34): string {
+export function buildPinSvgDataUrl(fillHex: string, ringHex: string, size = 32): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 36 36">
-    <circle cx="18" cy="18" r="16" fill="${ringHex}" fill-opacity="0.25"/>
-    <circle cx="18" cy="18" r="11" fill="#FFFDF9"/>
-    <circle cx="18" cy="18" r="8" fill="${fillHex}"/>
+    <circle cx="18" cy="18" r="15.5" fill="${ringHex}" fill-opacity="0.22"/>
+    <circle cx="18" cy="18" r="10.5" fill="#FFFDF9"/>
+    <circle cx="18" cy="18" r="7.5" fill="${fillHex}"/>
+  </svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Distinct high-contrast Gold Spire medallion for Utah LDS Temples
+ * so they remain unmistakably highlighted above venue pins.
+ */
+export function buildTemplePinSvgDataUrl(selected = false): string {
+  const size = selected ? 48 : 40;
+  const haloOpacity = selected ? '0.38' : '0.24';
+  const strokeWidth = selected ? '2.4' : '1.8';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 44 44">
+    <circle cx="22" cy="22" r="20" fill="#D4A64A" fill-opacity="${haloOpacity}"/>
+    <circle cx="22" cy="22" r="14.5" fill="#FFFBF2" stroke="#9C762F" stroke-width="${strokeWidth}"/>
+    <path d="M22 10.5 L24.2 17 L26.5 17 L26.5 29.5 L17.5 29.5 L17.5 17 L19.8 17 Z" fill="#9C762F"/>
+    <rect x="20.7" y="24" width="2.6" height="5.5" rx="1" fill="#FFFBF2"/>
+    <circle cx="22" cy="9.5" r="1.5" fill="#7B2D3B"/>
   </svg>`;
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
