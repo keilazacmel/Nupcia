@@ -1,0 +1,169 @@
+export const RUNTIME_MAPS_KEY_STORAGE = 'nupcia_gmaps_key_v1';
+
+export interface GoogleMapsLatLngLiteral {
+  lat: number;
+  lng: number;
+}
+
+export interface GoogleMapsStyleRule {
+  elementType?: string;
+  featureType?: string;
+  stylers: Array<Record<string, string | number>>;
+}
+
+export interface GoogleMapsMapInstance {
+  setCenter(latLng: GoogleMapsLatLngLiteral): void;
+  setZoom(zoom: number): void;
+  panTo(latLng: GoogleMapsLatLngLiteral): void;
+  fitBounds(bounds: GoogleMapsBoundsInstance, padding?: number): void;
+  setOptions(options: Record<string, unknown>): void;
+}
+
+export interface GoogleMapsBoundsInstance {
+  extend(latLng: GoogleMapsLatLngLiteral): void;
+}
+
+export interface GoogleMapsMarkerInstance {
+  setMap(map: GoogleMapsMapInstance | null): void;
+  addListener(eventName: string, handler: () => void): { remove(): void };
+}
+
+export interface GoogleMapsCircleInstance {
+  setMap(map: GoogleMapsMapInstance | null): void;
+}
+
+export interface GoogleMapsInfoWindowInstance {
+  setContent(content: string | Node): void;
+  open(options: { anchor?: GoogleMapsMarkerInstance; map: GoogleMapsMapInstance }): void;
+  close(): void;
+}
+
+export interface GoogleMapsNamespace {
+  maps: {
+    Map: new (el: HTMLElement, opts: Record<string, unknown>) => GoogleMapsMapInstance;
+    Marker: new (opts: Record<string, unknown>) => GoogleMapsMarkerInstance;
+    Circle: new (opts: Record<string, unknown>) => GoogleMapsCircleInstance;
+    InfoWindow: new (opts?: Record<string, unknown>) => GoogleMapsInfoWindowInstance;
+    LatLngBounds: new () => GoogleMapsBoundsInstance;
+    Size: new (width: number, height: number) => unknown;
+    Point: new (x: number, y: number) => unknown;
+  };
+}
+
+declare global {
+  interface Window {
+    google?: GoogleMapsNamespace;
+    gm_authFailure?: () => void;
+  }
+}
+
+export const NUPCIA_LIGHT_MAP_STYLE: GoogleMapsStyleRule[] = [
+  { elementType: 'geometry', stylers: [{ color: '#f7f3ed' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#4d3f42' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#fffdf9' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#c8dce6' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#3b6275' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#dce8df' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#ffffff' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#eadcc9' }] },
+  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#d6c2a8' }] },
+  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] }
+];
+
+export const NUPCIA_DARK_MAP_STYLE: GoogleMapsStyleRule[] = [
+  { elementType: 'geometry', stylers: [{ color: '#1b242c' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#d5c7c4' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#141c22' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#18384a' }] },
+  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#8ab8cf' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#21362c' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2a3640' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3d3336' }] },
+  { featureType: 'road.highway', elementType: 'geometry.stroke', stylers: [{ color: '#6b4e1a' }] },
+  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] }
+];
+
+let loadedKey: string | null = null;
+let loadingPromise: Promise<GoogleMapsNamespace> | null = null;
+
+export function getGoogleMapsApiKey(): string {
+  const envKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
+  if (envKey) return envKey;
+  try {
+    return (localStorage.getItem(RUNTIME_MAPS_KEY_STORAGE) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveRuntimeGoogleMapsApiKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem(RUNTIME_MAPS_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(RUNTIME_MAPS_KEY_STORAGE);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadGoogleMapsApi(apiKey: string): Promise<GoogleMapsNamespace> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    return Promise.reject(new Error('Missing Google Maps API key'));
+  }
+
+  if (window.google?.maps && loadedKey === cleanKey) {
+    return Promise.resolve(window.google);
+  }
+
+  if (loadingPromise && loadedKey === cleanKey) {
+    return loadingPromise;
+  }
+
+  loadedKey = cleanKey;
+
+  loadingPromise = new Promise<GoogleMapsNamespace>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-nupcia-gmaps="true"]');
+    if (existing) {
+      existing.remove();
+    }
+
+    const script = document.createElement('script');
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(cleanKey)}&v=weekly`;
+    script.async = true;
+    script.defer = true;
+    script.dataset.nupciaGmaps = 'true';
+
+    script.onload = () => {
+      if (window.google?.maps) {
+        resolve(window.google);
+      } else {
+        loadingPromise = null;
+        reject(new Error('Google Maps API loaded without maps namespace'));
+      }
+    };
+
+    script.onerror = () => {
+      loadingPromise = null;
+      reject(new Error('Failed to load Google Maps JavaScript API'));
+    };
+
+    document.head.appendChild(script);
+  });
+
+  return loadingPromise;
+}
+
+export function buildPinSvgDataUrl(fillHex: string, ringHex: string, size = 34): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 36 36">
+    <circle cx="18" cy="18" r="16" fill="${ringHex}" fill-opacity="0.25"/>
+    <circle cx="18" cy="18" r="11" fill="#FFFDF9"/>
+    <circle cx="18" cy="18" r="8" fill="${fillHex}"/>
+  </svg>`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}

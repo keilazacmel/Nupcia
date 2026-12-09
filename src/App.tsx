@@ -310,6 +310,7 @@ export default function App() {
               wedding={store.wedding}
               scoredVendors={store.scoredVendors}
               requests={store.requests}
+              darkMode={store.darkMode}
               selectedCategory={store.mapCategoryFilter}
               onSelectCategory={store.setMapCategoryFilter}
               highlightedVendorId={store.highlightedVendorId}
