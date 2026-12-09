@@ -4,14 +4,20 @@ import {
   Check,
   Compass,
   Crosshair,
+  Expand,
   ExternalLink,
+  Eye,
   KeyRound,
   Landmark,
   Layers,
+  LocateFixed,
   MapPin,
   Maximize2,
+  Minimize2,
   Minus,
+  Navigation,
   Plus,
+  Search,
   Star,
   X
 } from 'lucide-react';
@@ -30,11 +36,14 @@ import {
   buildTemplePinSvgDataUrl,
   getGoogleMapsApiKey,
   GoogleMapsCircleInstance,
+  GoogleMapsDirectionsRenderer,
+  GoogleMapsDirectionsService,
   GoogleMapsInfoWindowInstance,
+  GoogleMapsLatLngLiteral,
   GoogleMapsMapInstance,
   GoogleMapsMarkerInstance,
   GoogleMapsNamespace,
-  GoogleMapsTrafficLayerInstance,
+  GoogleMapsOverlayLayerInstance,
   loadGoogleMapsApi,
   MapLayerType,
   NUPCIA_DARK_MAP_STYLE,
@@ -66,6 +75,27 @@ interface GeoBounds {
   west: number;
   north: number;
   east: number;
+}
+
+interface ActiveRouteState {
+  originName: string;
+  origin: GoogleMapsLatLngLiteral;
+  destinationName: string;
+  destination: GoogleMapsLatLngLiteral;
+  distanceText: string;
+  durationText: string;
+  isLiveGoogle: boolean;
+}
+
+interface MapSearchResult {
+  id: string;
+  kind: 'temple' | 'venue' | 'city';
+  title: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  temple?: ScoredTemple;
+  vendor?: ScoredVendor;
 }
 
 const FIVE_MILES_METERS = 8047;
@@ -216,11 +246,19 @@ function shortTempleLabel(name: string): string {
     .replace('Mount ', 'Mt. ');
 }
 
-/**
- * Viewport-aware anti-clutter selector:
- * Keeps LDS Temples as primary landmarks and progressively reveals Venues
- * inside the current visible bounds as the user pans or zooms in.
- */
+function estimateDrivingStats(
+  a: GoogleMapsLatLngLiteral,
+  b: GoogleMapsLatLngLiteral
+): { distanceText: string; durationText: string } {
+  const straightMiles = GeoMatchEngine.distanceKm(a.lat, a.lng, b.lat, b.lng) * 0.621371;
+  const roadMiles = Math.max(0.4, straightMiles * 1.24);
+  const mins = Math.max(3, Math.round((roadMiles / 36) * 60));
+  return {
+    distanceText: `${roadMiles.toFixed(1)} mi`,
+    durationText: `~${mins} min drive`
+  };
+}
+
 function selectUnclutteredVendors(
   vendors: ScoredVendor[],
   bounds: GeoBounds | null,
@@ -240,11 +278,9 @@ function selectUnclutteredVendors(
       })
     : vendors;
 
-  // Adaptive density cap + minimum angular separation by zoom level
   const maxVisible = zoom <= 9 ? 3 : zoom === 10 ? 5 : zoom === 11 ? 7 : 24;
   const minSepDeg = zoom <= 9 ? 0.075 : zoom === 10 ? 0.04 : zoom === 11 ? 0.022 : 0.004;
 
-  // Prioritize selected vendor, then verified Utah venues, then affinity score
   const prioritized = [...inBounds].sort((a, b) => {
     if (a.vendor.id === selectedVendorId) return -1;
     if (b.vendor.id === selectedVendorId) return 1;
@@ -299,6 +335,7 @@ export function GeospatialMapScreen({
   const [selectedTemple, setSelectedTemple] = useState<ScoredTemple | null>(null);
   const [inquiryTarget, setInquiryTarget] = useState<ScoredVendor | null>(null);
 
+  // Google Maps interactive controls state
   const [apiKey, setApiKey] = useState<string>(getGoogleMapsApiKey);
   const [fallbackView, setFallbackView] = useState<'interactive' | 'embed'>('interactive');
   const [mapLayer, setMapLayer] = useState<MapLayerType>('roadmap');
@@ -306,6 +343,17 @@ export function GeospatialMapScreen({
   const [showTemplesLayer, setShowTemplesLayer] = useState(true);
   const [showRadiusRings, setShowRadiusRings] = useState(true);
   const [showTrafficLayer, setShowTrafficLayer] = useState(false);
+  const [showTransitLayer, setShowTransitLayer] = useState(false);
+  const [isExpandedMap, setIsExpandedMap] = useState(false);
+  const [streetViewActive, setStreetViewActive] = useState(false);
+  const [userGps, setUserGps] = useState<GoogleMapsLatLngLiteral | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'error'>('idle');
+  const [activeRoute, setActiveRoute] = useState<ActiveRouteState | null>(null);
+
+  // Floating Google-style search bar state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [keyDraft, setKeyDraft] = useState('');
   const [mapStatus, setMapStatus] = useState<'fallback' | 'loading' | 'ready' | 'error'>(
@@ -313,7 +361,6 @@ export function GeospatialMapScreen({
   );
   const [mapError, setMapError] = useState<string | null>(null);
 
-  // Live viewport state for progressive venue reveal (used by both Google Maps JS API & Interactive Canvas)
   const centerLat = wedding?.lat ?? 40.2338;
   const centerLng = wedding?.lng ?? -111.6585;
 
@@ -341,7 +388,10 @@ export function GeospatialMapScreen({
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const gmapsRef = useRef<GoogleMapsNamespace | null>(null);
   const mapInstanceRef = useRef<GoogleMapsMapInstance | null>(null);
-  const trafficLayerRef = useRef<GoogleMapsTrafficLayerInstance | null>(null);
+  const trafficLayerRef = useRef<GoogleMapsOverlayLayerInstance | null>(null);
+  const transitLayerRef = useRef<GoogleMapsOverlayLayerInstance | null>(null);
+  const directionsServiceRef = useRef<GoogleMapsDirectionsService | null>(null);
+  const directionsRendererRef = useRef<GoogleMapsDirectionsRenderer | null>(null);
   const infoWindowRef = useRef<GoogleMapsInfoWindowInstance | null>(null);
   const markersRef = useRef<GoogleMapsMarkerInstance[]>([]);
   const circlesRef = useRef<GoogleMapsCircleInstance[]>([]);
@@ -378,9 +428,63 @@ export function GeospatialMapScreen({
     [requests]
   );
 
-  // Canvas dimensions & exact geo bounds for the interactive drag/zoom fallback
+  // Floating Search Bar Matches (LDS Temples + Venues/Vendors + Utah Cities)
+  const searchResults = useMemo<MapSearchResult[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+
+    const templeMatches: MapSearchResult[] = scoredTemples
+      .filter(
+        (st) =>
+          st.temple.name.toLowerCase().includes(q) ||
+          st.temple.city.toLowerCase().includes(q) ||
+          st.temple.region.toLowerCase().includes(q) ||
+          'temple'.includes(q)
+      )
+      .map((st) => ({
+        id: st.temple.id,
+        kind: 'temple',
+        title: st.temple.name,
+        subtitle: `LDS Temple · ${st.temple.city}`,
+        lat: st.temple.lat,
+        lng: st.temple.lng,
+        temple: st
+      }));
+
+    const vendorMatches: MapSearchResult[] = scoredVendors
+      .filter(
+        (sv) =>
+          sv.vendor.businessName.toLowerCase().includes(q) ||
+          sv.vendor.city.toLowerCase().includes(q) ||
+          sv.vendor.category.toLowerCase().includes(q)
+      )
+      .map((sv) => ({
+        id: sv.vendor.id,
+        kind: 'venue',
+        title: sv.vendor.businessName,
+        subtitle: `${sv.vendor.category} · ${sv.vendor.city}`,
+        lat: sv.vendor.lat,
+        lng: sv.vendor.lng,
+        vendor: sv
+      }));
+
+    const cityMatches: MapSearchResult[] = DefaultWeddingCatalog.CITIES.filter((c) =>
+      c.name.toLowerCase().includes(q)
+    ).map((c) => ({
+      id: `city_${c.name}`,
+      kind: 'city',
+      title: c.name,
+      subtitle: 'Utah County city',
+      lat: c.lat,
+      lng: c.lng
+    }));
+
+    return [...templeMatches, ...vendorMatches, ...cityMatches].slice(0, 6);
+  }, [searchQuery, scoredTemples, scoredVendors]);
+
+  // Canvas dimensions & exact geo bounds
   const canvasW = 840;
-  const canvasH = 380;
+  const canvasH = isExpandedMap ? 520 : 390;
   const canvasScale = 640 * Math.pow(1.65, canvasZoom - 10);
 
   const canvasBounds = useMemo<GeoBounds>(() => {
@@ -392,12 +496,11 @@ export function GeospatialMapScreen({
       west: canvasCenter.lng - halfLng,
       east: canvasCenter.lng + halfLng
     };
-  }, [canvasCenter, canvasScale]);
+  }, [canvasCenter, canvasScale, canvasH]);
 
   const activeBounds = mapStatus === 'ready' ? liveBounds : canvasBounds;
   const activeZoom = mapStatus === 'ready' ? liveZoom : Math.round(canvasZoom);
 
-  // Uncluttered venues currently visible in the user's map viewport
   const {
     visible: visibleMapVendors,
     inViewportCount,
@@ -418,7 +521,7 @@ export function GeospatialMapScreen({
     [visibleMapVendors]
   );
 
-  // Nearby venues for the currently selected LDS Temple
+  // Closest reception venues to the selected LDS Temple
   const nearbyVenuesForTemple = useMemo(() => {
     if (!selectedTemple) return [];
     return scoredVendors
@@ -437,12 +540,42 @@ export function GeospatialMapScreen({
       .slice(0, 3);
   }, [selectedTemple, scoredVendors]);
 
-  // Switch back to Vendors catalog automatically if a category filter arrives from Home deep-link
+  // Closest LDS Temple to the selected Venue/Vendor
+  const closestTempleForVendor = useMemo(() => {
+    if (!selectedVendor) return null;
+    const sorted = [...scoredTemples].sort(
+      (a, b) =>
+        GeoMatchEngine.distanceKm(
+          selectedVendor.vendor.lat,
+          selectedVendor.vendor.lng,
+          a.temple.lat,
+          a.temple.lng
+        ) -
+        GeoMatchEngine.distanceKm(
+          selectedVendor.vendor.lat,
+          selectedVendor.vendor.lng,
+          b.temple.lat,
+          b.temple.lng
+        )
+    );
+    return sorted[0] ?? null;
+  }, [selectedVendor, scoredTemples]);
+
   useEffect(() => {
     if (selectedCategory !== 'All') {
       setCatalogMode('vendors');
     }
   }, [selectedCategory]);
+
+  // Close expanded map on Escape
+  useEffect(() => {
+    if (!isExpandedMap) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsExpandedMap(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isExpandedMap]);
 
   const openInquiry = useCallback(
     (sv: ScoredVendor) => {
@@ -459,12 +592,137 @@ export function GeospatialMapScreen({
     [onExploreInteraction]
   );
 
+  // Calculate Temple → Venue Route (Google Directions API when active, smart road estimate otherwise)
+  const plotTempleToVenueRoute = useCallback(
+    (temple: UtahTemple, venue: VendorProfile) => {
+      onExploreInteraction();
+      const origin = { lat: temple.lat, lng: temple.lng };
+      const destination = { lat: venue.lat, lng: venue.lng };
+      const est = estimateDrivingStats(origin, destination);
+
+      // Center interactive canvas neatly between Temple & Venue
+      setCanvasCenter({
+        lat: (origin.lat + destination.lat) / 2,
+        lng: (origin.lng + destination.lng) / 2
+      });
+      setCanvasZoom(11);
+
+      if (
+        mapStatus === 'ready' &&
+        directionsServiceRef.current &&
+        directionsRendererRef.current &&
+        mapInstanceRef.current
+      ) {
+        directionsServiceRef.current.route(
+          { origin, destination, travelMode: 'DRIVING' },
+          (result, status) => {
+            if (status === 'OK' && result && result.routes[0]?.legs[0]) {
+              const leg = result.routes[0].legs[0];
+              directionsRendererRef.current?.setMap(mapInstanceRef.current);
+              directionsRendererRef.current?.setDirections(result);
+              setActiveRoute({
+                originName: shortTempleLabel(temple.name),
+                origin,
+                destinationName: venue.businessName,
+                destination,
+                distanceText: leg.distance?.text ?? est.distanceText,
+                durationText: leg.duration?.text ? `${leg.duration.text} drive` : est.durationText,
+                isLiveGoogle: true
+              });
+            } else {
+              directionsRendererRef.current?.setMap(null);
+              setActiveRoute({
+                originName: shortTempleLabel(temple.name),
+                origin,
+                destinationName: venue.businessName,
+                destination,
+                distanceText: est.distanceText,
+                durationText: est.durationText,
+                isLiveGoogle: false
+              });
+            }
+          }
+        );
+      } else {
+        setActiveRoute({
+          originName: shortTempleLabel(temple.name),
+          origin,
+          destinationName: venue.businessName,
+          destination,
+          distanceText: est.distanceText,
+          durationText: est.durationText,
+          isLiveGoogle: false
+        });
+      }
+    },
+    [mapStatus, onExploreInteraction]
+  );
+
+  const clearRoute = useCallback(() => {
+    setActiveRoute(null);
+    directionsRendererRef.current?.setMap(null);
+  }, []);
+
+  // Open Street View Panorama inside Google Maps JS API (or external Google Street View fallback)
+  const openStreetViewAt = useCallback(
+    (lat: number, lng: number) => {
+      onExploreInteraction();
+      if (mapStatus === 'ready' && mapInstanceRef.current) {
+        const pano = mapInstanceRef.current.getStreetView();
+        pano.setPosition({ lat, lng });
+        pano.setPov({ heading: 34, pitch: 5 });
+        pano.setVisible(true);
+        setStreetViewActive(true);
+      } else {
+        window.open(
+          `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`,
+          '_blank',
+          'noopener,noreferrer'
+        );
+      }
+    },
+    [mapStatus, onExploreInteraction]
+  );
+
+  const exitStreetView = useCallback(() => {
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.getStreetView().setVisible(false);
+    }
+    setStreetViewActive(false);
+  }, []);
+
+  // "My Location" GPS button
+  const locateUserGps = useCallback(() => {
+    if (!navigator.geolocation) {
+      setGpsStatus('error');
+      return;
+    }
+    setGpsStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserGps(coords);
+        setGpsStatus('idle');
+        setCanvasCenter(coords);
+        setCanvasZoom(11.6);
+        if (mapStatus === 'ready' && mapInstanceRef.current) {
+          mapInstanceRef.current.panTo(coords);
+          mapInstanceRef.current.setZoom(12);
+        }
+      },
+      () => {
+        setGpsStatus('error');
+      },
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  }, [mapStatus]);
+
   const buildVendorInfoNode = useCallback(
     (sv: ScoredVendor) => {
       const root = document.createElement('div');
       root.style.fontFamily = 'Plus Jakarta Sans, sans-serif';
       root.style.color = '#23191B';
-      root.style.maxWidth = '230px';
+      root.style.maxWidth = '235px';
       root.style.padding = '2px 2px 4px';
 
       const title = document.createElement('div');
@@ -498,72 +756,103 @@ export function GeospatialMapScreen({
       price.style.marginTop = '5px';
       root.appendChild(price);
 
+      const actions = document.createElement('div');
+      actions.style.display = 'flex';
+      actions.style.gap = '6px';
+      actions.style.marginTop = '8px';
+
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.textContent = 'Send Inquiry';
-      btn.style.marginTop = '8px';
-      btn.style.width = '100%';
-      btn.style.padding = '6px 10px';
+      btn.textContent = 'Inquire';
+      btn.style.flex = '1';
+      btn.style.padding = '6px 8px';
       btn.style.borderRadius = '8px';
       btn.style.border = 'none';
       btn.style.background = '#7B2D3B';
       btn.style.color = '#FFFBF8';
       btn.style.fontWeight = '600';
-      btn.style.fontSize = '12px';
+      btn.style.fontSize = '11.5px';
       btn.style.cursor = 'pointer';
       btn.onclick = () => openInquiry(sv);
-      root.appendChild(btn);
+      actions.appendChild(btn);
+
+      const svBtn = document.createElement('button');
+      svBtn.type = 'button';
+      svBtn.textContent = 'Street View';
+      svBtn.style.padding = '6px 8px';
+      svBtn.style.borderRadius = '8px';
+      svBtn.style.border = '1px solid #D6C8BC';
+      svBtn.style.background = '#FFFDF9';
+      svBtn.style.color = '#23191B';
+      svBtn.style.fontWeight = '600';
+      svBtn.style.fontSize = '11.5px';
+      svBtn.style.cursor = 'pointer';
+      svBtn.onclick = () => openStreetViewAt(sv.vendor.lat, sv.vendor.lng);
+      actions.appendChild(svBtn);
+
+      root.appendChild(actions);
+      return root;
+    },
+    [openInquiry, openStreetViewAt]
+  );
+
+  const buildTempleInfoNode = useCallback(
+    (st: ScoredTemple) => {
+      const root = document.createElement('div');
+      root.style.fontFamily = 'Plus Jakarta Sans, sans-serif';
+      root.style.color = '#23191B';
+      root.style.maxWidth = '235px';
+      root.style.padding = '2px 2px 4px';
+
+      const badge = document.createElement('div');
+      badge.textContent = `LDS Temple · ${st.temple.region}`;
+      badge.style.fontSize = '10.5px';
+      badge.style.fontWeight = '700';
+      badge.style.color = '#9C762F';
+      root.appendChild(badge);
+
+      const title = document.createElement('div');
+      title.textContent = st.temple.name;
+      title.style.fontWeight = '700';
+      title.style.fontSize = '13.5px';
+      title.style.marginTop = '2px';
+      root.appendChild(title);
+
+      const meta = document.createElement('div');
+      meta.textContent = `${st.temple.city} · ${st.distanceMiles.toFixed(1)} mi`;
+      meta.style.fontSize = '11.5px';
+      meta.style.color = '#5D4D50';
+      meta.style.marginTop = '2px';
+      root.appendChild(meta);
+
+      const desc = document.createElement('div');
+      desc.textContent = st.temple.description;
+      desc.style.fontSize = '11.5px';
+      desc.style.color = '#4F4345';
+      desc.style.marginTop = '5px';
+      desc.style.lineHeight = '1.4';
+      root.appendChild(desc);
+
+      const svBtn = document.createElement('button');
+      svBtn.type = 'button';
+      svBtn.textContent = 'Open Street View';
+      svBtn.style.marginTop = '8px';
+      svBtn.style.width = '100%';
+      svBtn.style.padding = '6px 8px';
+      svBtn.style.borderRadius = '8px';
+      svBtn.style.border = 'none';
+      svBtn.style.background = '#9C762F';
+      svBtn.style.color = '#FFFDF9';
+      svBtn.style.fontWeight = '600';
+      svBtn.style.fontSize = '11.5px';
+      svBtn.style.cursor = 'pointer';
+      svBtn.onclick = () => openStreetViewAt(st.temple.lat, st.temple.lng);
+      root.appendChild(svBtn);
 
       return root;
     },
-    [openInquiry]
+    [openStreetViewAt]
   );
-
-  const buildTempleInfoNode = useCallback((st: ScoredTemple) => {
-    const root = document.createElement('div');
-    root.style.fontFamily = 'Plus Jakarta Sans, sans-serif';
-    root.style.color = '#23191B';
-    root.style.maxWidth = '235px';
-    root.style.padding = '2px 2px 4px';
-
-    const badge = document.createElement('div');
-    badge.textContent = `LDS Temple · ${st.temple.region}`;
-    badge.style.fontSize = '10.5px';
-    badge.style.fontWeight = '700';
-    badge.style.color = '#9C762F';
-    root.appendChild(badge);
-
-    const title = document.createElement('div');
-    title.textContent = st.temple.name;
-    title.style.fontWeight = '700';
-    title.style.fontSize = '13.5px';
-    title.style.marginTop = '2px';
-    root.appendChild(title);
-
-    const meta = document.createElement('div');
-    meta.textContent = `${st.temple.city} · ${st.distanceMiles.toFixed(1)} mi`;
-    meta.style.fontSize = '11.5px';
-    meta.style.color = '#5D4D50';
-    meta.style.marginTop = '2px';
-    root.appendChild(meta);
-
-    const desc = document.createElement('div');
-    desc.textContent = st.temple.description;
-    desc.style.fontSize = '11.5px';
-    desc.style.color = '#4F4345';
-    desc.style.marginTop = '5px';
-    desc.style.lineHeight = '1.4';
-    root.appendChild(desc);
-
-    const coords = document.createElement('div');
-    coords.textContent = `${st.temple.lat.toFixed(5)}, ${st.temple.lng.toFixed(5)}`;
-    coords.style.fontSize = '11px';
-    coords.style.color = '#7A6B6E';
-    coords.style.marginTop = '5px';
-    root.appendChild(coords);
-
-    return root;
-  }, []);
 
   // Load Google Maps JavaScript API when an API key is configured
   useEffect(() => {
@@ -603,7 +892,7 @@ export function GeospatialMapScreen({
                 : NUPCIA_LIGHT_MAP_STYLE
               : [],
           mapTypeControl: false,
-          streetViewControl: false,
+          streetViewControl: true,
           fullscreenControl: false,
           zoomControl: true
         });
@@ -611,8 +900,17 @@ export function GeospatialMapScreen({
         mapInstanceRef.current = map;
         infoWindowRef.current = new google.maps.InfoWindow();
         trafficLayerRef.current = new google.maps.TrafficLayer();
+        transitLayerRef.current = new google.maps.TransitLayer();
+        directionsServiceRef.current = new google.maps.DirectionsService();
+        directionsRendererRef.current = new google.maps.DirectionsRenderer({
+          suppressMarkers: true,
+          polylineOptions: {
+            strokeColor: '#7B2D3B',
+            strokeOpacity: 0.9,
+            strokeWeight: 4
+          }
+        });
 
-        // Update viewport bounds & zoom cleanly whenever user finishes panning/zooming
         idleListener = map.addListener('idle', () => {
           const z = map.getZoom();
           if (typeof z === 'number') setLiveZoom(z);
@@ -644,7 +942,7 @@ export function GeospatialMapScreen({
     };
   }, [apiKey]);
 
-  // Sync map layer (Map / Satellite / Hybrid / Terrain) and Light/Dark styles on live Google Map
+  // Sync map layer (Map / Satellite / Hybrid / Terrain) and Light/Dark styles
   useEffect(() => {
     if (mapStatus !== 'ready' || !mapInstanceRef.current) return;
     mapInstanceRef.current.setMapTypeId(mapLayer);
@@ -658,13 +956,18 @@ export function GeospatialMapScreen({
     });
   }, [darkMode, mapLayer, mapStatus]);
 
-  // Sync live Google Maps Traffic Layer overlay
+  // Sync Traffic & Transit Google Maps layers
   useEffect(() => {
-    if (mapStatus !== 'ready' || !trafficLayerRef.current || !mapInstanceRef.current) return;
-    trafficLayerRef.current.setMap(showTrafficLayer ? mapInstanceRef.current : null);
+    if (mapStatus !== 'ready' || !mapInstanceRef.current) return;
+    trafficLayerRef.current?.setMap(showTrafficLayer ? mapInstanceRef.current : null);
   }, [showTrafficLayer, mapStatus]);
 
-  // Render Always-Highlighted LDS Temples + Pan/Zoom-Filtered Uncluttered Venues on Google Maps JS API
+  useEffect(() => {
+    if (mapStatus !== 'ready' || !mapInstanceRef.current) return;
+    transitLayerRef.current?.setMap(showTransitLayer ? mapInstanceRef.current : null);
+  }, [showTransitLayer, mapStatus]);
+
+  // Render Highlighted LDS Temples, Uncluttered Viewport Venues, Radius Rings, and User GPS Dot
   useEffect(() => {
     if (mapStatus !== 'ready' || !mapInstanceRef.current || !gmapsRef.current) return;
 
@@ -678,7 +981,6 @@ export function GeospatialMapScreen({
     vendorMarkerMapRef.current.clear();
     templeMarkerMapRef.current.clear();
 
-    // Subtle distance rings around wedding hub (or golden 8 mi proximity ring around selected Temple)
     if (showRadiusRings) {
       if (selectedTemple) {
         const templeRing = new google.maps.Circle({
@@ -726,7 +1028,23 @@ export function GeospatialMapScreen({
     });
     markersRef.current.push(hubMarker);
 
-    // 1. Highlight the 7 Utah LDS Temples with Gold Spire Medallions (when Temples layer is enabled)
+    // Optional User GPS blue dot
+    if (userGps) {
+      const gpsMarker = new google.maps.Marker({
+        map,
+        position: userGps,
+        title: 'Your current location',
+        zIndex: 160,
+        icon: {
+          url: buildPinSvgDataUrl('#2563EB', '#60A5FA', 30),
+          scaledSize: new google.maps.Size(30, 30),
+          anchor: new google.maps.Point(15, 15)
+        }
+      });
+      markersRef.current.push(gpsMarker);
+    }
+
+    // 1. Highlighted LDS Temples
     if (showTemplesLayer) {
       scoredTemples.forEach((st) => {
         const isSelected = selectedTemple?.temple.id === st.temple.id;
@@ -759,7 +1077,7 @@ export function GeospatialMapScreen({
       });
     }
 
-    // 2. Progressively render uncluttered Venues & Vendors visible in the current map viewport
+    // 2. Uncluttered Viewport-Aware Venues & Vendors
     const compactVenuePin = liveZoom <= 10;
     visibleMapVendors.forEach((sv) => {
       const isSelected = selectedVendor?.vendor.id === sv.vendor.id;
@@ -800,6 +1118,7 @@ export function GeospatialMapScreen({
     selectedTemple,
     centerLat,
     centerLng,
+    userGps,
     wedding?.city,
     darkMode,
     showTemplesLayer,
@@ -867,6 +1186,25 @@ export function GeospatialMapScreen({
     }
   };
 
+  const handlePickSearchResult = (res: MapSearchResult) => {
+    setSearchQuery(res.title);
+    setSearchFocused(false);
+    if (res.temple) {
+      setCatalogMode('temples');
+      handleSelectTempleCard(res.temple);
+    } else if (res.vendor) {
+      setCatalogMode('vendors');
+      handleSelectVendorCard(res.vendor);
+    } else {
+      setCanvasCenter({ lat: res.lat, lng: res.lng });
+      setCanvasZoom(11.4);
+      if (mapStatus === 'ready' && mapInstanceRef.current) {
+        mapInstanceRef.current.panTo({ lat: res.lat, lng: res.lng });
+        mapInstanceRef.current.setZoom(12);
+      }
+    }
+  };
+
   const recenterOnVenue = () => {
     setCanvasCenter({ lat: 40.35, lng: -111.76 });
     setCanvasZoom(10.6);
@@ -890,7 +1228,7 @@ export function GeospatialMapScreen({
     mapInstanceRef.current.fitBounds(bounds, 48);
   };
 
-  // Interactive fallback canvas helpers (drag-to-pan & projection)
+  // Interactive fallback canvas projection & drag-to-pan
   const toXY = (lat: number, lng: number): [number, number] => [
     canvasW / 2 + (lng - canvasCenter.lng) * canvasScale,
     canvasH / 2 - (lat - canvasCenter.lat) * canvasScale
@@ -945,7 +1283,10 @@ export function GeospatialMapScreen({
     (wedding?.city ?? 'Provo, UT');
   const embedZoom = selectedTemple || selectedVendor ? 13 : 11;
   const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(`${activeLat},${activeLng} (${activeLabel})`)}&ll=${activeLat},${activeLng}&z=${embedZoom}&t=${activeLayerOption.embedCode}&output=embed`;
-  const externalDirectionsUrl = `https://www.google.com/maps/search/?api=1&query=${activeLat},${activeLng}`;
+  const externalPlaceUrl = `https://www.google.com/maps/search/?api=1&query=${activeLat},${activeLng}`;
+  const externalRouteUrl = activeRoute
+    ? `https://www.google.com/maps/dir/?api=1&origin=${activeRoute.origin.lat},${activeRoute.origin.lng}&destination=${activeRoute.destination.lat},${activeRoute.destination.lng}&travelmode=driving`
+    : externalPlaceUrl;
 
   const usingInteractiveCanvas =
     (mapStatus === 'fallback' || mapStatus === 'error') && fallbackView === 'interactive';
@@ -967,7 +1308,7 @@ export function GeospatialMapScreen({
               </span>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              LDS Temples stay highlighted while nearby venues appear smoothly as you pan or zoom.
+              Search temples &amp; venues, check drive routes, Street View, and map layers.
             </p>
           </div>
 
@@ -1082,16 +1423,18 @@ export function GeospatialMapScreen({
         )}
       </div>
 
-      {/* Map Viewport */}
+      {/* Map Viewport (Supports Fullscreen Expansion) */}
       <div
         style={{
-          position: 'relative',
-          height: 380,
+          position: isExpandedMap ? 'fixed' : 'relative',
+          inset: isExpandedMap ? 16 : undefined,
+          zIndex: isExpandedMap ? 70 : undefined,
+          height: isExpandedMap ? 'calc(100vh - 32px)' : 400,
           borderRadius: 20,
           overflow: 'hidden',
           border: '1px solid var(--outline)',
           background: usingInteractiveCanvas ? canvasTheme.bg : 'var(--surface-variant)',
-          boxShadow: 'var(--shadow-md)'
+          boxShadow: isExpandedMap ? 'var(--shadow-lg)' : 'var(--shadow-md)'
         }}
       >
         {/* 1. Live Google Maps JavaScript API */}
@@ -1117,7 +1460,7 @@ export function GeospatialMapScreen({
           </div>
         )}
 
-        {/* 2. Interactive Drag-to-Pan & Zoom Canvas (Highlights Temples + Pan-Aware Venues even before API Key) */}
+        {/* 2. Interactive Drag-to-Pan & Zoom Canvas */}
         {usingInteractiveCanvas && (
           <svg
             viewBox={`0 0 ${canvasW} ${canvasH}`}
@@ -1133,7 +1476,6 @@ export function GeospatialMapScreen({
               touchAction: 'none'
             }}
           >
-            {/* Subtle topo / map grid */}
             {canvasTheme.gridOpacity > 0 &&
               Array.from({ length: 16 }).map((_, i) => (
                 <line
@@ -1148,20 +1490,19 @@ export function GeospatialMapScreen({
                 />
               ))}
             {canvasTheme.gridOpacity > 0 &&
-              Array.from({ length: 8 }).map((_, i) => (
+              Array.from({ length: 10 }).map((_, i) => (
                 <line
                   key={`gy-${i}`}
                   x1={0}
-                  y1={i * 50}
+                  y1={i * 52}
                   x2={canvasW}
-                  y2={i * 50}
+                  y2={i * 52}
                   stroke={canvasTheme.grid}
                   strokeOpacity={canvasTheme.gridOpacity}
                   strokeWidth="1"
                 />
               ))}
 
-            {/* Utah Lake & Wasatch Ridge */}
             <polygon
               points={toPoints(UTAH_LAKE_COORDS)}
               fill={canvasTheme.lakeFill}
@@ -1196,7 +1537,6 @@ export function GeospatialMapScreen({
               strokeLinecap="round"
             />
 
-            {/* City reference labels on Hybrid & Terrain layers */}
             {canvasTheme.showCityLabels &&
               CANVAS_CITY_LABELS.map((city) => {
                 const [cx, cy] = toXY(city.lat, city.lng);
@@ -1216,7 +1556,9 @@ export function GeospatialMapScreen({
                       pointerEvents: 'none',
                       textTransform: 'uppercase',
                       textShadow:
-                        mapLayer === 'terrain' ? '0 1px 2px rgba(255,255,255,0.75)' : '0 1px 3px rgba(0,0,0,0.85)'
+                        mapLayer === 'terrain'
+                          ? '0 1px 2px rgba(255,255,255,0.75)'
+                          : '0 1px 3px rgba(0,0,0,0.85)'
                     }}
                   >
                     {city.name}
@@ -1224,7 +1566,27 @@ export function GeospatialMapScreen({
                 );
               })}
 
-            {/* Selected Temple golden 8-mile proximity halo */}
+            {/* Active Temple → Venue Route Arc */}
+            {activeRoute &&
+              (() => {
+                const [x1, y1] = toXY(activeRoute.origin.lat, activeRoute.origin.lng);
+                const [x2, y2] = toXY(activeRoute.destination.lat, activeRoute.destination.lng);
+                const mx = (x1 + x2) / 2;
+                const my = (y1 + y2) / 2 - 26;
+                return (
+                  <g>
+                    <path
+                      d={`M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}`}
+                      fill="none"
+                      stroke="#FF6B7A"
+                      strokeWidth="3.2"
+                      strokeDasharray="8 5"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                );
+              })()}
+
             {showRadiusRings &&
               selectedTemple &&
               (() => {
@@ -1256,7 +1618,20 @@ export function GeospatialMapScreen({
               );
             })()}
 
-            {/* Uncluttered Viewport-Aware Venue & Vendor Pins */}
+            {/* User GPS Blue Dot */}
+            {userGps &&
+              (() => {
+                const [gx, gy] = toXY(userGps.lat, userGps.lng);
+                return (
+                  <g>
+                    <circle cx={gx} cy={gy} r={16} fill="#60A5FA" fillOpacity="0.3" />
+                    <circle cx={gx} cy={gy} r={7.5} fill="#FFFFFF" />
+                    <circle cx={gx} cy={gy} r={5} fill="#2563EB" />
+                  </g>
+                );
+              })()}
+
+            {/* Uncluttered Viewport-Aware Venue Pins */}
             {visibleMapVendors.map((sv) => {
               const [vx, vy] = toXY(sv.vendor.lat, sv.vendor.lng);
               const isSelected = selectedVendor?.vendor.id === sv.vendor.id;
@@ -1278,10 +1653,16 @@ export function GeospatialMapScreen({
                       x={vx}
                       y={vy + 20}
                       textAnchor="middle"
-                      fill="#E9F2F7"
+                      fill={mapLayer === 'terrain' ? '#23191B' : '#E9F2F7'}
                       fontSize="10.5"
                       fontWeight="600"
-                      style={{ pointerEvents: 'none', textShadow: '0 1px 4px rgba(0,0,0,0.92)' }}
+                      style={{
+                        pointerEvents: 'none',
+                        textShadow:
+                          mapLayer === 'terrain'
+                            ? '0 1px 3px rgba(255,255,255,0.9)'
+                            : '0 1px 4px rgba(0,0,0,0.92)'
+                      }}
                     >
                       {sv.vendor.businessName.split(' ').slice(0, 2).join(' ')}
                     </text>
@@ -1290,7 +1671,7 @@ export function GeospatialMapScreen({
               );
             })}
 
-            {/* HIGHLIGHTED LDS TEMPLE SPIRE MEDALLIONS (Always Prominent Above Venues) */}
+            {/* Highlighted LDS Temple Spire Medallions */}
             {showTemplesLayer &&
               scoredTemples.map((st) => {
                 const [tx, ty] = toXY(st.temple.lat, st.temple.lng);
@@ -1319,7 +1700,6 @@ export function GeospatialMapScreen({
                       stroke="#C59B43"
                       strokeWidth={isSelected ? 2.6 : 2}
                     />
-                    {/* Temple Spire Silhouette */}
                     <path
                       d={`M ${tx} ${ty - 8.5} L ${tx + 2.2} ${ty - 3} L ${tx + 4.4} ${ty - 3} L ${tx + 4.4} ${ty + 6.5} L ${tx - 4.4} ${ty + 6.5} L ${tx - 4.4} ${ty - 3} L ${tx - 2.2} ${ty - 3} Z`}
                       fill="#9C762F"
@@ -1348,7 +1728,7 @@ export function GeospatialMapScreen({
           </svg>
         )}
 
-        {/* 3. Real Google Maps Embed Option (supports Map, Satellite, Hybrid, Terrain!) */}
+        {/* 3. Real Google Maps Embed Option */}
         {usingEmbed && (
           <iframe
             title="Utah County Google Map"
@@ -1367,51 +1747,206 @@ export function GeospatialMapScreen({
           />
         )}
 
-        {/* Top-Left Legend */}
-        {(mapStatus === 'ready' || usingInteractiveCanvas) && (
+        {/* Top-Left Google-Maps-Style Floating Search Bar */}
+        {!streetViewActive && (
           <div
             style={{
               position: 'absolute',
               top: 10,
               left: 10,
-              background: 'var(--map-scrim)',
-              color: 'var(--map-text)',
-              padding: '5px 11px',
-              borderRadius: 10,
-              display: 'flex',
-              gap: 10,
-              fontSize: 11,
-              fontWeight: 600,
-              flexWrap: 'wrap'
+              width: 'min(290px, calc(100% - 70px))',
+              zIndex: 14
             }}
           >
-            <LegendDot color="#E3C07B" label="LDS Temple" ring />
-            <LegendDot color="#34D399" label="Venue (in budget)" />
-            <LegendDot color="#F6C667" label="Premium" />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 7,
+                background: 'var(--surface)',
+                color: 'var(--text)',
+                border: '1px solid var(--outline)',
+                borderRadius: 12,
+                padding: '6px 10px',
+                boxShadow: 'var(--shadow-md)'
+              }}
+            >
+              <Search size={14} color="var(--text-muted)" />
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search temples, venues, cities…"
+                style={{
+                  border: 'none',
+                  outline: 'none',
+                  background: 'transparent',
+                  fontSize: 12.5,
+                  width: '100%'
+                }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-sm"
+                  style={{ width: 20, height: 20 }}
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery('')}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+
+            {searchFocused && searchResults.length > 0 && (
+              <div
+                style={{
+                  marginTop: 4,
+                  background: 'var(--surface)',
+                  color: 'var(--text)',
+                  border: '1px solid var(--outline)',
+                  borderRadius: 12,
+                  boxShadow: 'var(--shadow-lg)',
+                  overflow: 'hidden'
+                }}
+              >
+                {searchResults.map((res) => (
+                  <button
+                    key={res.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handlePickSearchResult(res);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '8px 11px',
+                      border: 'none',
+                      borderBottom: '1px solid var(--outline-variant)',
+                      background: 'transparent',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    {res.kind === 'temple' ? (
+                      <Landmark size={14} color="var(--tertiary)" />
+                    ) : (
+                      <MapPin size={14} color="var(--primary)" />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {res.title}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{res.subtitle}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Bottom-Left Progressive Viewport Indicator */}
-        {(mapStatus === 'ready' || usingInteractiveCanvas) && (
+        {/* Exit Street View Button */}
+        {streetViewActive && (
+          <button
+            type="button"
+            className="btn btn-primary btn-xs"
+            onClick={exitStreetView}
+            style={{ position: 'absolute', top: 12, left: 12, zIndex: 18 }}
+          >
+            <X size={13} /> Exit Street View
+          </button>
+        )}
+
+        {/* Bottom-Left: Active Route Banner OR Legend & Viewport Status */}
+        {!streetViewActive && (mapStatus === 'ready' || usingInteractiveCanvas) && (
           <div
             style={{
               position: 'absolute',
               bottom: 10,
               left: 10,
-              background: 'var(--map-scrim)',
-              color: 'var(--map-text)',
-              padding: '5px 11px',
-              borderRadius: 10,
-              fontSize: 11,
-              fontWeight: 600
+              zIndex: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              maxWidth: 'calc(100% - 140px)'
             }}
           >
-            {visibleMapVendors.length} venue{visibleMapVendors.length === 1 ? '' : 's'} in view
-            {hiddenByDensity > 0
-              ? ` · Zoom in for ${hiddenByDensity} more`
-              : inViewportCount === 0
-                ? ' · Pan toward Utah County'
-                : ' · Drag to explore'}
+            {activeRoute && (
+              <div
+                style={{
+                  background: 'var(--surface)',
+                  color: 'var(--text)',
+                  border: '1px solid var(--primary)',
+                  borderRadius: 12,
+                  padding: '7px 11px',
+                  boxShadow: 'var(--shadow-md)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                  fontSize: 12
+                }}
+              >
+                <Navigation size={13} color="var(--primary)" />
+                <span>
+                  <strong>{activeRoute.originName}</strong> →{' '}
+                  <strong>{activeRoute.destinationName}</strong> · {activeRoute.distanceText} (
+                  {activeRoute.durationText})
+                </span>
+                <a
+                  href={externalRouteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-xs"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Directions <ExternalLink size={11} />
+                </a>
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-sm"
+                  style={{ width: 22, height: 22 }}
+                  aria-label="Clear route"
+                  onClick={clearRoute}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            <div
+              style={{
+                background: 'var(--map-scrim)',
+                color: 'var(--map-text)',
+                padding: '5px 11px',
+                borderRadius: 10,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                fontSize: 11,
+                fontWeight: 600,
+                flexWrap: 'wrap',
+                alignSelf: 'flex-start'
+              }}
+            >
+              <LegendDot color="#E3C07B" label="Temple" ring />
+              <LegendDot color="#34D399" label="Venue" />
+              <span style={{ opacity: 0.7 }}>|</span>
+              <span>
+                {visibleMapVendors.length} in view
+                {hiddenByDensity > 0
+                  ? ` (+${hiddenByDensity} on zoom)`
+                  : inViewportCount === 0
+                    ? ' · Pan to Utah County'
+                    : ''}
+              </span>
+            </div>
           </div>
         )}
 
@@ -1420,9 +1955,9 @@ export function GeospatialMapScreen({
           <div
             style={{
               position: 'absolute',
-              top: 44,
+              top: 52,
               left: 10,
-              right: 10,
+              right: 54,
               background: 'var(--error-container)',
               color: 'var(--on-error-container)',
               padding: '7px 12px',
@@ -1432,7 +1967,8 @@ export function GeospatialMapScreen({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              gap: 8
+              gap: 8,
+              zIndex: 13
             }}
           >
             <span>{mapError}</span>
@@ -1449,218 +1985,259 @@ export function GeospatialMapScreen({
           </div>
         )}
 
-        {/* Map Camera Controls */}
-        {(mapStatus === 'ready' || usingInteractiveCanvas) && (
+        {/* Top-Right Google-Maps-Style Control Stack */}
+        {!streetViewActive && (
           <div
             style={{
               position: 'absolute',
               top: 10,
               right: 10,
+              zIndex: 12,
               display: 'flex',
               flexDirection: 'column',
               gap: 5
             }}
           >
-            {usingInteractiveCanvas && (
-              <>
-                <button
-                  type="button"
-                  className="icon-btn icon-btn-sm"
-                  style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
-                  onClick={() => setCanvasZoom((z) => Math.min(13.2, +(z + 0.6).toFixed(2)))}
-                  title="Zoom in to see more venues"
-                  aria-label="Zoom in"
-                >
-                  <Plus size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn icon-btn-sm"
-                  style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
-                  onClick={() => setCanvasZoom((z) => Math.max(8.4, +(z - 0.6).toFixed(2)))}
-                  title="Zoom out"
-                  aria-label="Zoom out"
-                >
-                  <Minus size={15} />
-                </button>
-              </>
-            )}
             <button
               type="button"
               className="icon-btn icon-btn-sm"
               style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
-              onClick={fitAllTemplesAndVenues}
-              title="Fit Temples & Venues"
-              aria-label="Fit Temples & Venues"
+              onClick={() => setIsExpandedMap((v) => !v)}
+              title={isExpandedMap ? 'Exit fullscreen' : 'Expand map'}
+              aria-label={isExpandedMap ? 'Exit fullscreen' : 'Expand map'}
             >
-              <Maximize2 size={14} />
+              {isExpandedMap ? <Minimize2 size={14} /> : <Expand size={14} />}
             </button>
-            <button
-              type="button"
-              className="icon-btn icon-btn-sm"
-              style={{ background: 'var(--map-scrim)', color: '#FF6B7A' }}
-              onClick={recenterOnVenue}
-              title="Recenter on Utah County"
-              aria-label="Recenter on Utah County"
-            >
-              <Crosshair size={15} />
-            </button>
-          </div>
-        )}
-
-        {/* Map Layers Switcher (Bottom-Right — Map, Satellite, Hybrid, Terrain + Overlays) */}
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 10,
-            right: mapStatus === 'ready' ? 56 : 10,
-            zIndex: 10,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-end',
-            gap: 8
-          }}
-        >
-          {layersOpen && (
-            <div
-              style={{
-                background: 'var(--surface)',
-                color: 'var(--text)',
-                border: '1px solid var(--outline)',
-                borderRadius: 14,
-                padding: 12,
-                boxShadow: 'var(--shadow-lg)',
-                width: 224,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
-                  Map Layers
-                </span>
+            {(mapStatus === 'ready' || usingInteractiveCanvas) && (
+              <>
                 <button
                   type="button"
                   className="icon-btn icon-btn-sm"
-                  aria-label="Close layers"
-                  onClick={() => setLayersOpen(false)}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
-                {LAYER_OPTIONS.map((opt) => {
-                  const active = mapLayer === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setMapLayer(opt.id);
-                        onExploreInteraction();
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 7,
-                        padding: '6px 8px',
-                        borderRadius: 10,
-                        border: active ? '1.5px solid var(--primary)' : '1px solid var(--outline-variant)',
-                        background: active ? 'var(--primary-container)' : 'var(--bg)',
-                        color: active ? 'var(--on-primary-container)' : 'var(--text)',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: 4,
-                          background: opt.swatch,
-                          border: '1px solid rgba(0,0,0,0.18)',
-                          flexShrink: 0
-                        }}
-                      />
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {(mapStatus === 'ready' || usingInteractiveCanvas) && (
-                <div
                   style={{
-                    borderTop: '1px solid var(--outline-variant)',
-                    paddingTop: 8,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 6,
-                    fontSize: 12
+                    background: 'var(--map-scrim)',
+                    color: gpsStatus === 'locating' ? '#60A5FA' : '#F8F4EF'
                   }}
+                  onClick={locateUserGps}
+                  title={gpsStatus === 'error' ? 'Location permission denied' : 'My location (GPS)'}
+                  aria-label="My location"
                 >
-                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                    <span>LDS Temples</span>
-                    <input
-                      type="checkbox"
-                      checked={showTemplesLayer}
-                      onChange={(e) => setShowTemplesLayer(e.target.checked)}
-                      style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
-                    />
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                    <span>Distance rings</span>
-                    <input
-                      type="checkbox"
-                      checked={showRadiusRings}
-                      onChange={(e) => setShowRadiusRings(e.target.checked)}
-                      style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
-                    />
-                  </label>
-                  {mapStatus === 'ready' && (
+                  <LocateFixed size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-sm"
+                  style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
+                  onClick={fitAllTemplesAndVenues}
+                  title="Fit Temples & Venues"
+                  aria-label="Fit Temples & Venues"
+                >
+                  <Maximize2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn icon-btn-sm"
+                  style={{ background: 'var(--map-scrim)', color: '#FF6B7A' }}
+                  onClick={recenterOnVenue}
+                  title="Recenter on Utah County"
+                  aria-label="Recenter on Utah County"
+                >
+                  <Crosshair size={15} />
+                </button>
+                {usingInteractiveCanvas && (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
+                      onClick={() => setCanvasZoom((z) => Math.min(13.2, +(z + 0.6).toFixed(2)))}
+                      title="Zoom in"
+                      aria-label="Zoom in"
+                    >
+                      <Plus size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
+                      onClick={() => setCanvasZoom((z) => Math.max(8.4, +(z - 0.6).toFixed(2)))}
+                      title="Zoom out"
+                      aria-label="Zoom out"
+                    >
+                      <Minus size={15} />
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Bottom-Right Map Layers Switcher */}
+        {!streetViewActive && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              right: mapStatus === 'ready' ? 56 : 10,
+              zIndex: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: 8
+            }}
+          >
+            {layersOpen && (
+              <div
+                style={{
+                  background: 'var(--surface)',
+                  color: 'var(--text)',
+                  border: '1px solid var(--outline)',
+                  borderRadius: 14,
+                  padding: 12,
+                  boxShadow: 'var(--shadow-lg)',
+                  width: 224,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)' }}>
+                    Map Layers
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-sm"
+                    aria-label="Close layers"
+                    onClick={() => setLayersOpen(false)}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+                  {LAYER_OPTIONS.map((opt) => {
+                    const active = mapLayer === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setMapLayer(opt.id);
+                          onExploreInteraction();
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          padding: '6px 8px',
+                          borderRadius: 10,
+                          border: active ? '1.5px solid var(--primary)' : '1px solid var(--outline-variant)',
+                          background: active ? 'var(--primary-container)' : 'var(--bg)',
+                          color: active ? 'var(--on-primary-container)' : 'var(--text)',
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: 4,
+                            background: opt.swatch,
+                            border: '1px solid rgba(0,0,0,0.18)',
+                            flexShrink: 0
+                          }}
+                        />
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(mapStatus === 'ready' || usingInteractiveCanvas) && (
+                  <div
+                    style={{
+                      borderTop: '1px solid var(--outline-variant)',
+                      paddingTop: 8,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 6,
+                      fontSize: 12
+                    }}
+                  >
                     <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
-                      <span>Live traffic</span>
+                      <span>LDS Temples</span>
                       <input
                         type="checkbox"
-                        checked={showTrafficLayer}
-                        onChange={(e) => setShowTrafficLayer(e.target.checked)}
+                        checked={showTemplesLayer}
+                        onChange={(e) => setShowTemplesLayer(e.target.checked)}
                         style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
                       />
                     </label>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                      <span>Distance rings</span>
+                      <input
+                        type="checkbox"
+                        checked={showRadiusRings}
+                        onChange={(e) => setShowRadiusRings(e.target.checked)}
+                        style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
+                      />
+                    </label>
+                    {mapStatus === 'ready' && (
+                      <>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                          <span>Live traffic</span>
+                          <input
+                            type="checkbox"
+                            checked={showTrafficLayer}
+                            onChange={(e) => setShowTrafficLayer(e.target.checked)}
+                            style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}>
+                          <span>Transit</span>
+                          <input
+                            type="checkbox"
+                            checked={showTransitLayer}
+                            onChange={(e) => setShowTransitLayer(e.target.checked)}
+                            style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setLayersOpen((o) => !o)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '7px 12px',
-              borderRadius: 10,
-              border: '1px solid rgba(255,255,255,0.2)',
-              background: 'var(--map-scrim)',
-              color: 'var(--map-text)',
-              fontSize: 12,
-              fontWeight: 600,
-              cursor: 'pointer',
-              boxShadow: 'var(--shadow-sm)'
-            }}
-            aria-label="Toggle map layers"
-          >
-            <Layers size={14} /> {activeLayerOption.label}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setLayersOpen((o) => !o)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 12px',
+                borderRadius: 10,
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: 'var(--map-scrim)',
+                color: 'var(--map-text)',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: 'pointer',
+                boxShadow: 'var(--shadow-sm)'
+              }}
+              aria-label="Toggle map layers"
+            >
+              <Layers size={14} /> {activeLayerOption.label}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Selected LDS Temple Detail Panel (with closest reception venues) */}
+      {/* Selected LDS Temple Detail Panel (Route to nearby Venues + Street View) */}
       {selectedTemple && (
         <div
           className="card-compact"
@@ -1690,9 +2267,16 @@ export function GeospatialMapScreen({
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-tonal btn-xs"
+                onClick={() => openStreetViewAt(selectedTemple.temple.lat, selectedTemple.temple.lng)}
+              >
+                <Eye size={12} /> Street View
+              </button>
               <a
-                href={externalDirectionsUrl}
+                href={externalPlaceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-primary btn-xs"
@@ -1714,7 +2298,7 @@ export function GeospatialMapScreen({
           {nearbyVenuesForTemple.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px dashed var(--outline-variant)' }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)' }}>
-                Closest venues:
+                Route to venue:
               </span>
               {nearbyVenuesForTemple.map(({ sv, milesFromTemple }) => (
                 <button
@@ -1722,9 +2306,9 @@ export function GeospatialMapScreen({
                   type="button"
                   className="chip"
                   style={{ fontSize: 11.5, padding: '4px 10px' }}
-                  onClick={() => handleSelectVendorCard(sv)}
+                  onClick={() => plotTempleToVenueRoute(selectedTemple.temple, sv.vendor)}
                 >
-                  {sv.vendor.businessName} ({milesFromTemple.toFixed(1)} mi)
+                  <Navigation size={11} /> {sv.vendor.businessName} ({milesFromTemple.toFixed(1)} mi)
                 </button>
               ))}
             </div>
@@ -1732,7 +2316,7 @@ export function GeospatialMapScreen({
         </div>
       )}
 
-      {/* Selected Venue/Vendor Detail Panel */}
+      {/* Selected Venue/Vendor Detail Panel (Route from nearest Temple + Street View + Inquire) */}
       {selectedVendor && (
         <div
           className="card-compact"
@@ -1766,6 +2350,7 @@ export function GeospatialMapScreen({
               </code>
             </div>
           </div>
+
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -1774,11 +2359,29 @@ export function GeospatialMapScreen({
             >
               Inquire
             </button>
+            {closestTempleForVendor && (
+              <button
+                type="button"
+                className="btn btn-tonal btn-xs"
+                onClick={() =>
+                  plotTempleToVenueRoute(closestTempleForVendor.temple, selectedVendor.vendor)
+                }
+              >
+                <Navigation size={12} /> Route from {shortTempleLabel(closestTempleForVendor.temple.name)}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-outline btn-xs"
+              onClick={() => openStreetViewAt(selectedVendor.vendor.lat, selectedVendor.vendor.lng)}
+            >
+              <Eye size={12} /> Street View
+            </button>
             <a
-              href={externalDirectionsUrl}
+              href={externalPlaceUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-outline btn-xs"
+              className="btn btn-ghost btn-xs"
               style={{ textDecoration: 'none' }}
             >
               Maps <ExternalLink size={12} />
@@ -1949,9 +2552,9 @@ export function GeospatialMapScreen({
               Google Maps JavaScript API
             </h3>
             <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Connect your key to render highlighted LDS Temple spire pins and pan-aware Venues
-              directly on live Google Maps tiles. In Vercel, set{' '}
-              <code>VITE_GOOGLE_MAPS_API_KEY</code> in Environment Variables.
+              Connect your key to unlock live Google Maps tiles, real Directions polylines, in-map
+              Street View, and Traffic/Transit overlays. In Vercel, add{' '}
+              <code>VITE_GOOGLE_MAPS_API_KEY</code> under Environment Variables.
             </p>
             <div className="field">
               <label>Google Maps API Key (browser preview)</label>

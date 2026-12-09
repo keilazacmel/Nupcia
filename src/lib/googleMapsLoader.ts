@@ -24,8 +24,42 @@ export interface GoogleMapsBoundsInstance {
 
 export type MapLayerType = 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
 
-export interface GoogleMapsTrafficLayerInstance {
+export interface GoogleMapsOverlayLayerInstance {
   setMap(map: GoogleMapsMapInstance | null): void;
+}
+
+export interface GoogleMapsStreetViewPanorama {
+  setPosition(latLng: GoogleMapsLatLngLiteral): void;
+  setPov(pov: { heading: number; pitch: number }): void;
+  setVisible(visible: boolean): void;
+  getVisible(): boolean;
+}
+
+export interface GoogleMapsDirectionsLeg {
+  distance?: { text: string; value: number };
+  duration?: { text: string; value: number };
+}
+
+export interface GoogleMapsDirectionsResult {
+  routes: Array<{
+    legs: GoogleMapsDirectionsLeg[];
+  }>;
+}
+
+export interface GoogleMapsDirectionsService {
+  route(
+    request: {
+      origin: GoogleMapsLatLngLiteral;
+      destination: GoogleMapsLatLngLiteral;
+      travelMode: string;
+    },
+    callback: (result: GoogleMapsDirectionsResult | null, status: string) => void
+  ): void;
+}
+
+export interface GoogleMapsDirectionsRenderer {
+  setMap(map: GoogleMapsMapInstance | null): void;
+  setDirections(result: GoogleMapsDirectionsResult | null): void;
 }
 
 export interface GoogleMapsMapInstance {
@@ -37,6 +71,7 @@ export interface GoogleMapsMapInstance {
   fitBounds(bounds: GoogleMapsBoundsInstance, padding?: number): void;
   setMapTypeId(mapTypeId: MapLayerType): void;
   setOptions(options: Record<string, unknown>): void;
+  getStreetView(): GoogleMapsStreetViewPanorama;
   addListener(eventName: string, handler: () => void): { remove(): void };
 }
 
@@ -60,7 +95,10 @@ export interface GoogleMapsNamespace {
     Map: new (el: HTMLElement, opts: Record<string, unknown>) => GoogleMapsMapInstance;
     Marker: new (opts: Record<string, unknown>) => GoogleMapsMarkerInstance;
     Circle: new (opts: Record<string, unknown>) => GoogleMapsCircleInstance;
-    TrafficLayer: new () => GoogleMapsTrafficLayerInstance;
+    TrafficLayer: new () => GoogleMapsOverlayLayerInstance;
+    TransitLayer: new () => GoogleMapsOverlayLayerInstance;
+    DirectionsService: new () => GoogleMapsDirectionsService;
+    DirectionsRenderer: new (opts?: Record<string, unknown>) => GoogleMapsDirectionsRenderer;
     InfoWindow: new (opts?: Record<string, unknown>) => GoogleMapsInfoWindowInstance;
     LatLngBounds: new () => GoogleMapsBoundsInstance;
     Size: new (width: number, height: number) => unknown;
