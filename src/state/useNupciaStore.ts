@@ -79,6 +79,13 @@ const EMPTY_STATE: PersistedState = {
   guide: DEFAULT_GUIDE
 };
 
+function mergeCatalogVendors(saved?: VendorProfile[]): VendorProfile[] {
+  if (!saved || saved.length === 0) return DEMO_VENDORS;
+  const existingIds = new Set(saved.map((v) => v.id));
+  const missing = DEMO_VENDORS.filter((v) => !existingIds.has(v.id));
+  return missing.length > 0 ? [...missing, ...saved] : saved;
+}
+
 function loadInitialState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -87,6 +94,7 @@ function loadInitialState(): PersistedState {
     return {
       ...EMPTY_STATE,
       ...parsed,
+      vendors: mergeCatalogVendors(parsed.vendors),
       chatTurns: parsed.chatTurns?.length ? parsed.chatTurns : [WELCOME_CHAT],
       guide: parsed.guide
         ? {
@@ -599,12 +607,11 @@ export function useNupciaStore() {
   }, []);
 
   const loadDemoVendors = useCallback(() => {
-    setState((prev) => {
-      const existingIds = new Set(prev.vendors.map((v) => v.id));
-      const merged = [...prev.vendors, ...DEMO_VENDORS.filter((d) => !existingIds.has(d.id))];
-      return { ...prev, vendors: merged };
-    });
-    showToast('5 Utah County vendors loaded');
+    setState((prev) => ({
+      ...prev,
+      vendors: mergeCatalogVendors(prev.vendors)
+    }));
+    showToast('Utah venues & vendors loaded');
   }, [showToast]);
 
   const sendInquiryToVendor = useCallback(

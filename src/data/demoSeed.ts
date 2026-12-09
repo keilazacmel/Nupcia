@@ -13,10 +13,12 @@ import {
   VendorTask,
   Wedding
 } from '../domain/models';
+import { VERIFIED_UTAH_VENUES } from './utahLocations';
 
 export const DEMO_USER_ID = 'demo_user_utah';
 
 export const DEMO_VENDORS: VendorProfile[] = [
+  ...VERIFIED_UTAH_VENUES,
   {
     id: 'demo_venue_utah',
     ownerId: DEMO_USER_ID,
@@ -278,7 +280,9 @@ export function createDemoSnapshot(mode: 'COUPLE' | 'VENDOR' = 'COUPLE'): DemoSn
     }
   ];
 
-  const myVendorProfile: VendorProfile = { ...DEMO_VENDORS[1] };
+  const myVendorProfile: VendorProfile = {
+    ...(DEMO_VENDORS.find((v) => v.id === 'demo_photo_utah') ?? DEMO_VENDORS[0])
+  };
 
   const myCatalogItems: VendorCatalogItem[] = [
     {

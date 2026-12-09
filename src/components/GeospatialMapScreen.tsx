@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Check,
   Compass,
   Crosshair,
   ExternalLink,
   KeyRound,
+  Landmark,
+  MapPin,
   Maximize2,
   Star,
   X
 } from 'lucide-react';
+import { UTAH_LDS_TEMPLES } from '../data/utahLocations';
 import { BudgetRebalancer } from '../domain/budgetRebalancer';
-import { ScoredVendor } from '../domain/geoMatchEngine';
-import { DefaultWeddingCatalog, ServiceRequest, VendorProfile, Wedding } from '../domain/models';
+import { GeoMatchEngine, ScoredVendor } from '../domain/geoMatchEngine';
+import {
+  DefaultWeddingCatalog,
+  ServiceRequest,
+  UtahTemple,
+  VendorProfile,
+  Wedding
+} from '../domain/models';
 import {
   buildPinSvgDataUrl,
   getGoogleMapsApiKey,
@@ -40,6 +50,11 @@ interface GeospatialMapScreenProps {
   onExploreInteraction: () => void;
 }
 
+interface ScoredTemple {
+  temple: UtahTemple;
+  distanceMiles: number;
+}
+
 const FIVE_MILES_METERS = 8047;
 const TWELVE_MILES_METERS = 19312;
 
@@ -56,9 +71,11 @@ export function GeospatialMapScreen({
   onLoadDemoVendors,
   onExploreInteraction
 }: GeospatialMapScreenProps) {
+  const [catalogMode, setCatalogMode] = useState<'vendors' | 'temples'>('vendors');
   const [onlyInBudget, setOnlyInBudget] = useState(false);
   const [onlyInRadius, setOnlyInRadius] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState<ScoredVendor | null>(null);
+  const [selectedTemple, setSelectedTemple] = useState<ScoredTemple | null>(null);
   const [inquiryTarget, setInquiryTarget] = useState<ScoredVendor | null>(null);
 
   const [apiKey, setApiKey] = useState<string>(getGoogleMapsApiKey);
@@ -80,6 +97,7 @@ export function GeospatialMapScreen({
   const markersRef = useRef<GoogleMapsMarkerInstance[]>([]);
   const circlesRef = useRef<GoogleMapsCircleInstance[]>([]);
   const vendorMarkerMapRef = useRef<Map<string, GoogleMapsMarkerInstance>>(new Map());
+  const templeMarkerMapRef = useRef<Map<string, GoogleMapsMarkerInstance>>(new Map());
 
   const centerLat = wedding?.lat ?? 40.2338;
   const centerLng = wedding?.lng ?? -111.6585;
@@ -97,6 +115,13 @@ export function GeospatialMapScreen({
     [scoredVendors, selectedCategory, onlyInBudget, onlyInRadius]
   );
 
+  const scoredTemples = useMemo<ScoredTemple[]>(() => {
+    return UTAH_LDS_TEMPLES.map((temple) => {
+      const km = GeoMatchEngine.distanceKm(centerLat, centerLng, temple.lat, temple.lng);
+      return { temple, distanceMiles: km * 0.621371 };
+    }).sort((a, b) => a.distanceMiles - b.distanceMiles);
+  }, [centerLat, centerLng]);
+
   const activeVendorIds = useMemo(
     () =>
       new Set(
@@ -106,6 +131,13 @@ export function GeospatialMapScreen({
       ),
     [requests]
   );
+
+  // Switch back to Vendors catalog automatically if a category filter arrives from Home deep-link
+  useEffect(() => {
+    if (selectedCategory !== 'All') {
+      setCatalogMode('vendors');
+    }
+  }, [selectedCategory]);
 
   const openInquiry = useCallback(
     (sv: ScoredVendor) => {
@@ -122,33 +154,43 @@ export function GeospatialMapScreen({
     [onExploreInteraction]
   );
 
-  const buildInfoWindowNode = useCallback(
+  const buildVendorInfoNode = useCallback(
     (sv: ScoredVendor) => {
       const root = document.createElement('div');
       root.style.fontFamily = 'Plus Jakarta Sans, sans-serif';
       root.style.color = '#23191B';
-      root.style.minWidth = '195px';
+      root.style.maxWidth = '230px';
       root.style.padding = '2px 2px 4px';
 
       const title = document.createElement('div');
-      title.textContent = sv.vendor.businessName;
+      title.textContent = sv.vendor.verified
+        ? `${sv.vendor.businessName} ✓`
+        : sv.vendor.businessName;
       title.style.fontWeight = '700';
       title.style.fontSize = '13.5px';
       root.appendChild(title);
 
       const meta = document.createElement('div');
-      meta.textContent = `${sv.vendor.category} · ${sv.distanceMiles.toFixed(1)} mi · ${sv.affinityScore}% match`;
+      meta.textContent = `${sv.vendor.category} · ${sv.vendor.city} · ${sv.distanceMiles.toFixed(1)} mi`;
       meta.style.fontSize = '11.5px';
       meta.style.color = '#5D4D50';
       meta.style.marginTop = '2px';
       root.appendChild(meta);
 
+      const desc = document.createElement('div');
+      desc.textContent = sv.vendor.description;
+      desc.style.fontSize = '11.5px';
+      desc.style.color = '#4F4345';
+      desc.style.marginTop = '5px';
+      desc.style.lineHeight = '1.4';
+      root.appendChild(desc);
+
       const price = document.createElement('div');
-      price.textContent = `${BudgetRebalancer.formatCurrency(sv.vendor.minPrice)}–${BudgetRebalancer.formatCurrency(sv.vendor.maxPrice)}`;
+      price.textContent = `${BudgetRebalancer.formatCurrency(sv.vendor.minPrice)}–${BudgetRebalancer.formatCurrency(sv.vendor.maxPrice)} · ${sv.affinityScore}% match`;
       price.style.fontSize = '12px';
       price.style.fontWeight = '700';
       price.style.color = '#7B2D3B';
-      price.style.marginTop = '4px';
+      price.style.marginTop = '5px';
       root.appendChild(price);
 
       const btn = document.createElement('button');
@@ -171,6 +213,52 @@ export function GeospatialMapScreen({
     },
     [openInquiry]
   );
+
+  const buildTempleInfoNode = useCallback((st: ScoredTemple) => {
+    const root = document.createElement('div');
+    root.style.fontFamily = 'Plus Jakarta Sans, sans-serif';
+    root.style.color = '#23191B';
+    root.style.maxWidth = '230px';
+    root.style.padding = '2px 2px 4px';
+
+    const badge = document.createElement('div');
+    badge.textContent = `LDS Temple · ${st.temple.region}`;
+    badge.style.fontSize = '10.5px';
+    badge.style.fontWeight = '700';
+    badge.style.color = '#9C762F';
+    root.appendChild(badge);
+
+    const title = document.createElement('div');
+    title.textContent = st.temple.name;
+    title.style.fontWeight = '700';
+    title.style.fontSize = '13.5px';
+    title.style.marginTop = '2px';
+    root.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.textContent = `${st.temple.city} · ${st.distanceMiles.toFixed(1)} mi`;
+    meta.style.fontSize = '11.5px';
+    meta.style.color = '#5D4D50';
+    meta.style.marginTop = '2px';
+    root.appendChild(meta);
+
+    const desc = document.createElement('div');
+    desc.textContent = st.temple.description;
+    desc.style.fontSize = '11.5px';
+    desc.style.color = '#4F4345';
+    desc.style.marginTop = '5px';
+    desc.style.lineHeight = '1.4';
+    root.appendChild(desc);
+
+    const coords = document.createElement('div');
+    coords.textContent = `${st.temple.lat.toFixed(5)}, ${st.temple.lng.toFixed(5)}`;
+    coords.style.fontSize = '11px';
+    coords.style.color = '#7A6B6E';
+    coords.style.marginTop = '5px';
+    root.appendChild(coords);
+
+    return root;
+  }, []);
 
   // Load Google Maps JavaScript API when an API key is configured
   useEffect(() => {
@@ -232,7 +320,7 @@ export function GeospatialMapScreen({
     });
   }, [darkMode, mapStatus]);
 
-  // Render Venue Marker, Distance Circles, and Filtered Vendor Markers
+  // Render Venue Pin, Distance Circles, Vendor Pins, and LDS Temple Pins
   useEffect(() => {
     if (mapStatus !== 'ready' || !mapInstanceRef.current || !gmapsRef.current) return;
 
@@ -244,8 +332,9 @@ export function GeospatialMapScreen({
     markersRef.current = [];
     circlesRef.current = [];
     vendorMarkerMapRef.current.clear();
+    templeMarkerMapRef.current.clear();
 
-    // 5 mi & 12 mi radius circles around wedding venue
+    // 5 mi & 12 mi radius circles around couple's wedding city
     const circleStroke = darkMode ? '#F0B2BC' : '#7B2D3B';
     [FIVE_MILES_METERS, TWELVE_MILES_METERS].forEach((radius, idx) => {
       const circle = new google.maps.Circle({
@@ -262,11 +351,11 @@ export function GeospatialMapScreen({
       circlesRef.current.push(circle);
     });
 
-    // Wedding venue marker
+    // Wedding center marker
     const venueMarker = new google.maps.Marker({
       map,
       position: { lat: centerLat, lng: centerLng },
-      title: `Wedding Venue · ${wedding?.city ?? 'Provo, UT'}`,
+      title: `Wedding Hub · ${wedding?.city ?? 'Provo, UT'}`,
       zIndex: 100,
       icon: {
         url: buildPinSvgDataUrl('#FF4D6A', '#FF4D6A', 36),
@@ -276,45 +365,83 @@ export function GeospatialMapScreen({
     });
     markersRef.current.push(venueMarker);
 
-    // Filtered Utah County vendor markers
-    filtered.forEach((sv) => {
-      const isSelected = selectedVendor?.vendor.id === sv.vendor.id;
-      const color = sv.withinCategoryBudget ? '#10B981' : '#D97706';
-      const size = isSelected ? 40 : 32;
+    if (catalogMode === 'vendors') {
+      // Filtered Utah vendors & verified venues
+      filtered.forEach((sv) => {
+        const isSelected = selectedVendor?.vendor.id === sv.vendor.id;
+        const color = sv.withinCategoryBudget ? '#10B981' : '#D97706';
+        const size = isSelected ? 40 : 32;
 
-      const marker = new google.maps.Marker({
-        map,
-        position: { lat: sv.vendor.lat, lng: sv.vendor.lng },
-        title: `${sv.vendor.businessName} (${sv.affinityScore}% match)`,
-        zIndex: isSelected ? 90 : 50,
-        icon: {
-          url: buildPinSvgDataUrl(color, color, size),
-          scaledSize: new google.maps.Size(size, size),
-          anchor: new google.maps.Point(size / 2, size / 2)
-        }
+        const marker = new google.maps.Marker({
+          map,
+          position: { lat: sv.vendor.lat, lng: sv.vendor.lng },
+          title: `${sv.vendor.businessName} (${sv.affinityScore}% match)`,
+          zIndex: isSelected ? 90 : 50,
+          icon: {
+            url: buildPinSvgDataUrl(color, color, size),
+            scaledSize: new google.maps.Size(size, size),
+            anchor: new google.maps.Point(size / 2, size / 2)
+          }
+        });
+
+        marker.addListener('click', () => {
+          setSelectedTemple(null);
+          setSelectedVendor(sv);
+          onExploreInteraction();
+          if (infoWindowRef.current) {
+            infoWindowRef.current.setContent(buildVendorInfoNode(sv));
+            infoWindowRef.current.open({ anchor: marker, map });
+          }
+        });
+
+        markersRef.current.push(marker);
+        vendorMarkerMapRef.current.set(sv.vendor.id, marker);
       });
+    } else {
+      // LDS Temples in Utah
+      scoredTemples.forEach((st) => {
+        const isSelected = selectedTemple?.temple.id === st.temple.id;
+        const size = isSelected ? 40 : 32;
 
-      marker.addListener('click', () => {
-        setSelectedVendor(sv);
-        onExploreInteraction();
-        if (infoWindowRef.current) {
-          infoWindowRef.current.setContent(buildInfoWindowNode(sv));
-          infoWindowRef.current.open({ anchor: marker, map });
-        }
+        const marker = new google.maps.Marker({
+          map,
+          position: { lat: st.temple.lat, lng: st.temple.lng },
+          title: `${st.temple.name} (${st.temple.city})`,
+          zIndex: isSelected ? 90 : 60,
+          icon: {
+            url: buildPinSvgDataUrl('#6366F1', '#6366F1', size),
+            scaledSize: new google.maps.Size(size, size),
+            anchor: new google.maps.Point(size / 2, size / 2)
+          }
+        });
+
+        marker.addListener('click', () => {
+          setSelectedVendor(null);
+          setSelectedTemple(st);
+          onExploreInteraction();
+          if (infoWindowRef.current) {
+            infoWindowRef.current.setContent(buildTempleInfoNode(st));
+            infoWindowRef.current.open({ anchor: marker, map });
+          }
+        });
+
+        markersRef.current.push(marker);
+        templeMarkerMapRef.current.set(st.temple.id, marker);
       });
-
-      markersRef.current.push(marker);
-      vendorMarkerMapRef.current.set(sv.vendor.id, marker);
-    });
+    }
   }, [
     mapStatus,
+    catalogMode,
     filtered,
+    scoredTemples,
     selectedVendor,
+    selectedTemple,
     centerLat,
     centerLng,
     wedding?.city,
     darkMode,
-    buildInfoWindowNode,
+    buildVendorInfoNode,
+    buildTempleInfoNode,
     onExploreInteraction
   ]);
 
@@ -322,6 +449,8 @@ export function GeospatialMapScreen({
   useEffect(() => {
     if (!highlightedVendorId) return;
     const match = scoredVendors.find((sv) => sv.vendor.id === highlightedVendorId) ?? null;
+    setCatalogMode('vendors');
+    setSelectedTemple(null);
     setSelectedVendor(match);
     onClearHighlight();
 
@@ -330,13 +459,14 @@ export function GeospatialMapScreen({
       mapInstanceRef.current.setZoom(12);
       const marker = vendorMarkerMapRef.current.get(match.vendor.id);
       if (marker && infoWindowRef.current) {
-        infoWindowRef.current.setContent(buildInfoWindowNode(match));
+        infoWindowRef.current.setContent(buildVendorInfoNode(match));
         infoWindowRef.current.open({ anchor: marker, map: mapInstanceRef.current });
       }
     }
-  }, [highlightedVendorId, scoredVendors, onClearHighlight, mapStatus, buildInfoWindowNode]);
+  }, [highlightedVendorId, scoredVendors, onClearHighlight, mapStatus, buildVendorInfoNode]);
 
   const handleSelectVendorCard = (sv: ScoredVendor) => {
+    setSelectedTemple(null);
     setSelectedVendor(sv);
     onExploreInteraction();
     if (mapStatus === 'ready' && mapInstanceRef.current) {
@@ -344,7 +474,22 @@ export function GeospatialMapScreen({
       mapInstanceRef.current.setZoom(12);
       const marker = vendorMarkerMapRef.current.get(sv.vendor.id);
       if (marker && infoWindowRef.current) {
-        infoWindowRef.current.setContent(buildInfoWindowNode(sv));
+        infoWindowRef.current.setContent(buildVendorInfoNode(sv));
+        infoWindowRef.current.open({ anchor: marker, map: mapInstanceRef.current });
+      }
+    }
+  };
+
+  const handleSelectTempleCard = (st: ScoredTemple) => {
+    setSelectedVendor(null);
+    setSelectedTemple(st);
+    onExploreInteraction();
+    if (mapStatus === 'ready' && mapInstanceRef.current) {
+      mapInstanceRef.current.panTo({ lat: st.temple.lat, lng: st.temple.lng });
+      mapInstanceRef.current.setZoom(13);
+      const marker = templeMarkerMapRef.current.get(st.temple.id);
+      if (marker && infoWindowRef.current) {
+        infoWindowRef.current.setContent(buildTempleInfoNode(st));
         infoWindowRef.current.open({ anchor: marker, map: mapInstanceRef.current });
       }
     }
@@ -357,33 +502,36 @@ export function GeospatialMapScreen({
     infoWindowRef.current?.close();
   };
 
-  const fitAllVendors = () => {
+  const fitAllVisiblePins = () => {
     if (!mapInstanceRef.current || !gmapsRef.current) return;
     const bounds = new gmapsRef.current.maps.LatLngBounds();
     bounds.extend({ lat: centerLat, lng: centerLng });
-    filtered.forEach((sv) => bounds.extend({ lat: sv.vendor.lat, lng: sv.vendor.lng }));
+    if (catalogMode === 'vendors') {
+      filtered.forEach((sv) => bounds.extend({ lat: sv.vendor.lat, lng: sv.vendor.lng }));
+    } else {
+      scoredTemples.forEach((st) => bounds.extend({ lat: st.temple.lat, lng: st.temple.lng }));
+    }
     mapInstanceRef.current.fitBounds(bounds, 48);
   };
 
   const hasActiveFilter = selectedCategory !== 'All' || onlyInBudget || onlyInRadius;
   const hasEnvKey = Boolean((import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim());
 
-  // Live Google Maps Embed URL used gracefully until a JS API key is added
-  const embedFocusLat = selectedVendor?.vendor.lat ?? centerLat;
-  const embedFocusLng = selectedVendor?.vendor.lng ?? centerLng;
-  const embedQuery = selectedVendor
-    ? `${selectedVendor.vendor.lat},${selectedVendor.vendor.lng} (${selectedVendor.vendor.businessName})`
-    : `${centerLat},${centerLng} (${wedding?.city ?? 'Provo, UT'})`;
-  const embedZoom = selectedVendor ? 13 : 11;
-  const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(embedQuery)}&ll=${embedFocusLat},${embedFocusLng}&z=${embedZoom}&output=embed`;
+  // Live Google Maps Embed focus (when JS API key is not configured yet)
+  const activeLat = selectedTemple?.temple.lat ?? selectedVendor?.vendor.lat ?? centerLat;
+  const activeLng = selectedTemple?.temple.lng ?? selectedVendor?.vendor.lng ?? centerLng;
+  const activeLabel =
+    selectedTemple?.temple.name ??
+    selectedVendor?.vendor.businessName ??
+    (wedding?.city ?? 'Provo, UT');
+  const embedZoom = selectedTemple || selectedVendor ? 13 : 11;
+  const googleMapsEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(`${activeLat},${activeLng} (${activeLabel})`)}&ll=${activeLat},${activeLng}&z=${embedZoom}&output=embed`;
 
-  const externalDirectionsUrl = selectedVendor
-    ? `https://www.google.com/maps/search/?api=1&query=${selectedVendor.vendor.lat},${selectedVendor.vendor.lng}`
-    : `https://www.google.com/maps/search/?api=1&query=${centerLat},${centerLng}`;
+  const externalDirectionsUrl = `https://www.google.com/maps/search/?api=1&query=${activeLat},${activeLng}`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Clean Header & Filters */}
+      {/* Clean Header & Catalog Switcher */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="section-header">
           <div>
@@ -396,12 +544,89 @@ export function GeospatialMapScreen({
               </span>
             </div>
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-              {filtered.length} local vendor{filtered.length === 1 ? '' : 's'} near{' '}
-              {wedding?.city ?? 'Provo, UT'}
+              {catalogMode === 'vendors'
+                ? `${filtered.length} venues & vendors near ${wedding?.city ?? 'Provo, UT'}`
+                : `${scoredTemples.length} Utah LDS Temples sorted by distance`}
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="segmented">
+              <button
+                type="button"
+                className={`segmented-btn ${catalogMode === 'vendors' ? 'active' : ''}`}
+                onClick={() => {
+                  setCatalogMode('vendors');
+                  setSelectedTemple(null);
+                  onExploreInteraction();
+                }}
+              >
+                Venues &amp; Vendors ({filtered.length})
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn ${catalogMode === 'temples' ? 'active' : ''}`}
+                onClick={() => {
+                  setCatalogMode('temples');
+                  setSelectedVendor(null);
+                  onExploreInteraction();
+                }}
+              >
+                LDS Temples ({scoredTemples.length})
+              </button>
+            </div>
+
+            {!hasEnvKey && (
+              <button
+                type="button"
+                className="btn btn-outline btn-xs"
+                onClick={() => {
+                  setKeyDraft(apiKey);
+                  setKeyModalOpen(true);
+                }}
+              >
+                <KeyRound size={12} /> {apiKey ? 'API Key' : 'Maps API'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Category & Budget Filters (Vendors & Venues mode) */}
+        {catalogMode === 'vendors' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+            {['All', ...DefaultWeddingCatalog.CATEGORIES.slice(0, 6)].map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`chip ${selectedCategory === cat ? 'selected' : ''}`}
+                onClick={() => {
+                  onSelectCategory(cat);
+                  onExploreInteraction();
+                }}
+              >
+                {cat}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`chip ${onlyInBudget ? 'selected' : ''}`}
+              onClick={() => {
+                setOnlyInBudget((v) => !v);
+                onExploreInteraction();
+              }}
+            >
+              In budget
+            </button>
+            <button
+              type="button"
+              className={`chip ${onlyInRadius ? 'selected' : ''}`}
+              onClick={() => {
+                setOnlyInRadius((v) => !v);
+                onExploreInteraction();
+              }}
+            >
+              Covers venue
+            </button>
             {hasActiveFilter && (
               <button
                 type="button"
@@ -412,59 +637,11 @@ export function GeospatialMapScreen({
                   setOnlyInRadius(false);
                 }}
               >
-                <X size={13} /> Clear filters
-              </button>
-            )}
-            {!hasEnvKey && (
-              <button
-                type="button"
-                className="btn btn-outline btn-xs"
-                onClick={() => {
-                  setKeyDraft(apiKey);
-                  setKeyModalOpen(true);
-                }}
-              >
-                <KeyRound size={12} /> {apiKey ? 'API Key' : 'Connect Maps API'}
+                <X size={13} /> Clear
               </button>
             )}
           </div>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {['All', ...DefaultWeddingCatalog.CATEGORIES.slice(0, 6)].map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`chip ${selectedCategory === cat ? 'selected' : ''}`}
-              onClick={() => {
-                onSelectCategory(cat);
-                onExploreInteraction();
-              }}
-            >
-              {cat}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`chip ${onlyInBudget ? 'selected' : ''}`}
-            onClick={() => {
-              setOnlyInBudget((v) => !v);
-              onExploreInteraction();
-            }}
-          >
-            In budget
-          </button>
-          <button
-            type="button"
-            className={`chip ${onlyInRadius ? 'selected' : ''}`}
-            onClick={() => {
-              setOnlyInRadius((v) => !v);
-              onExploreInteraction();
-            }}
-          >
-            Covers venue
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Google Maps Viewport */}
@@ -479,12 +656,10 @@ export function GeospatialMapScreen({
           boxShadow: 'var(--shadow-md)'
         }}
       >
-        {/* Interactive Google Maps JS API Container */}
         {apiKey && mapStatus !== 'error' && (
           <div ref={mapContainerRef} style={{ width: '100%', height: '100%' }} />
         )}
 
-        {/* Loading Overlay */}
         {mapStatus === 'loading' && (
           <div
             style={{
@@ -503,7 +678,6 @@ export function GeospatialMapScreen({
           </div>
         )}
 
-        {/* Real Google Maps Embed Fallback (active before API key is set or if key fails) */}
         {(mapStatus === 'embed' || mapStatus === 'error') && (
           <iframe
             title="Utah County Google Map"
@@ -519,7 +693,7 @@ export function GeospatialMapScreen({
           />
         )}
 
-        {/* Top-Left Legend (when JS API multi-pin mode is active) */}
+        {/* Top-Left Legend (JS API multi-pin mode) */}
         {mapStatus === 'ready' && (
           <div
             style={{
@@ -536,9 +710,15 @@ export function GeospatialMapScreen({
               fontWeight: 600
             }}
           >
-            <LegendDot color="#FF4D6A" label="Venue" />
-            <LegendDot color="#10B981" label="In budget" />
-            <LegendDot color="#D97706" label="Premium" />
+            <LegendDot color="#FF4D6A" label="Hub" />
+            {catalogMode === 'vendors' ? (
+              <>
+                <LegendDot color="#10B981" label="In budget" />
+                <LegendDot color="#D97706" label="Premium" />
+              </>
+            ) : (
+              <LegendDot color="#6366F1" label="LDS Temple" />
+            )}
           </div>
         )}
 
@@ -576,53 +756,6 @@ export function GeospatialMapScreen({
           </div>
         )}
 
-        {/* Selected Vendor Quick Callout */}
-        {selectedVendor && (
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 12,
-              left: 12,
-              background: 'var(--map-scrim)',
-              color: 'var(--map-text)',
-              border: '1px solid rgba(255,255,255,0.16)',
-              borderRadius: 12,
-              padding: '8px 12px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              maxWidth: 'calc(100% - 110px)'
-            }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {selectedVendor.vendor.businessName}
-              </div>
-              <div style={{ fontSize: 11, color: '#6EE7B7' }}>
-                {selectedVendor.distanceMiles.toFixed(1)} mi · {selectedVendor.affinityScore}% match
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary btn-xs"
-              onClick={() => openInquiry(selectedVendor)}
-            >
-              Inquire
-            </button>
-            <a
-              href={externalDirectionsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="icon-btn icon-btn-sm"
-              style={{ color: '#F8F4EF' }}
-              title="Open in Google Maps"
-              aria-label="Open in Google Maps"
-            >
-              <ExternalLink size={14} />
-            </a>
-          </div>
-        )}
-
         {/* Live Map Camera Controls (JS API Mode) */}
         {mapStatus === 'ready' && (
           <div
@@ -638,9 +771,9 @@ export function GeospatialMapScreen({
               type="button"
               className="icon-btn icon-btn-sm"
               style={{ background: 'var(--map-scrim)', color: '#F8F4EF' }}
-              onClick={fitAllVendors}
-              title="Fit all vendors"
-              aria-label="Fit all vendors"
+              onClick={fitAllVisiblePins}
+              title="Fit all pins"
+              aria-label="Fit all pins"
             >
               <Maximize2 size={14} />
             </button>
@@ -649,8 +782,8 @@ export function GeospatialMapScreen({
               className="icon-btn icon-btn-sm"
               style={{ background: 'var(--map-scrim)', color: '#FF6B7A' }}
               onClick={recenterOnVenue}
-              title="Recenter on venue"
-              aria-label="Recenter on venue"
+              title="Recenter on wedding city"
+              aria-label="Recenter on wedding city"
             >
               <Crosshair size={15} />
             </button>
@@ -658,8 +791,164 @@ export function GeospatialMapScreen({
         )}
       </div>
 
-      {/* Matching Vendors Grid */}
-      {filtered.length === 0 ? (
+      {/* Selected Location Detail Bar (Clean Progressive Disclosure) */}
+      {selectedTemple && (
+        <div
+          className="card-compact"
+          style={{
+            borderColor: 'var(--primary)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Landmark size={15} color="var(--tertiary)" />
+              <strong style={{ fontSize: 15 }}>{selectedTemple.temple.name}</strong>
+              <span className="badge badge-tertiary">{selectedTemple.temple.region}</span>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.45 }}>
+              {selectedTemple.temple.description}
+            </p>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>
+              <MapPin size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              {selectedTemple.temple.city} · {selectedTemple.distanceMiles.toFixed(1)} mi ·{' '}
+              <code>
+                {selectedTemple.temple.lat.toFixed(5)}, {selectedTemple.temple.lng.toFixed(5)}
+              </code>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <a
+              href={externalDirectionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary btn-xs"
+              style={{ textDecoration: 'none' }}
+            >
+              Google Maps <ExternalLink size={12} />
+            </a>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label="Close details"
+              onClick={() => setSelectedTemple(null)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {selectedVendor && (
+        <div
+          className="card-compact"
+          style={{
+            borderColor: 'var(--primary)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: 12
+          }}
+        >
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 15 }}>{selectedVendor.vendor.businessName}</strong>
+              {selectedVendor.vendor.verified && (
+                <span className="badge badge-secondary">
+                  <BadgeCheck size={12} /> Verified
+                </span>
+              )}
+              <span className="badge badge-primary">{selectedVendor.affinityScore}% match</span>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.45 }}>
+              {selectedVendor.vendor.description}
+            </p>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 5 }}>
+              <MapPin size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+              {selectedVendor.vendor.city} · {selectedVendor.distanceMiles.toFixed(1)} mi ·{' '}
+              <code>
+                {selectedVendor.vendor.lat.toFixed(4)}, {selectedVendor.vendor.lng.toFixed(4)}
+              </code>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-xs"
+              onClick={() => openInquiry(selectedVendor)}
+            >
+              Inquire
+            </button>
+            <a
+              href={externalDirectionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline btn-xs"
+              style={{ textDecoration: 'none' }}
+            >
+              Maps <ExternalLink size={12} />
+            </a>
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              aria-label="Close details"
+              onClick={() => setSelectedVendor(null)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Catalog Grid: LDS Temples OR Venues & Vendors */}
+      {catalogMode === 'temples' ? (
+        <div className="grid-2">
+          {scoredTemples.map((st) => {
+            const active = selectedTemple?.temple.id === st.temple.id;
+            return (
+              <div
+                key={st.temple.id}
+                className="card-compact"
+                onClick={() => handleSelectTempleCard(st)}
+                style={{
+                  cursor: 'pointer',
+                  borderColor: active ? 'var(--primary)' : undefined,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14.5 }}>{st.temple.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 1 }}>
+                      {st.temple.city} · {st.distanceMiles.toFixed(1)} mi
+                    </div>
+                  </div>
+                  <span className="badge badge-tertiary">{st.temple.region}</span>
+                </div>
+                <p
+                  style={{
+                    fontSize: 12.5,
+                    color: 'var(--text-muted)',
+                    lineHeight: 1.4,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
+                  }}
+                >
+                  {st.temple.description}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 28, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
           <Compass size={30} color="var(--primary)" />
           <div style={{ fontSize: 15, fontWeight: 700 }}>No vendors match these filters</div>
@@ -678,7 +967,7 @@ export function GeospatialMapScreen({
               </button>
             )}
             <button type="button" className="btn btn-outline btn-sm" onClick={onLoadDemoVendors}>
-              Reload Utah vendors
+              Reload Utah catalog
             </button>
           </div>
         </div>
@@ -703,7 +992,10 @@ export function GeospatialMapScreen({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{v.businessName}</div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 700, fontSize: 14.5 }}>{v.businessName}</span>
+                      {v.verified && <BadgeCheck size={14} color="var(--secondary)" aria-label="Verified venue" />}
+                    </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                       {v.category} · {v.city} · {sv.distanceMiles.toFixed(1)} mi
                     </div>
@@ -716,16 +1008,15 @@ export function GeospatialMapScreen({
                     fontSize: 12.5,
                     color: 'var(--text-muted)',
                     lineHeight: 1.4,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden'
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis'
                   }}
                 >
                   {v.description}
                 </p>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto', paddingTop: 2 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
                     <Star size={13} color="var(--tertiary)" fill="var(--tertiary)" />
                     <span>{v.ratingAvg}</span>
@@ -766,8 +1057,8 @@ export function GeospatialMapScreen({
               Google Maps JavaScript API
             </h3>
             <p style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.45 }}>
-              Add your key to enable interactive multi-vendor pins, 5 mi / 12 mi radius rings, and
-              custom Light/Dark map styling. For production on Vercel, set{' '}
+              Add your key to enable interactive multi-vendor &amp; LDS Temple pins, 5 mi / 12 mi
+              radius rings, and custom Light/Dark styling. For Vercel production, set{' '}
               <code>VITE_GOOGLE_MAPS_API_KEY</code> in Environment Variables.
             </p>
             <div className="field">

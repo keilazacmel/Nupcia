@@ -111,6 +111,17 @@ export interface VendorProfile {
   ratingAvg: number;
   completedEventsCount: number;
   published: boolean;
+  verified?: boolean;
+}
+
+export interface UtahTemple {
+  id: string;
+  name: string;
+  city: string;
+  lat: number;
+  lng: number;
+  region: 'Utah County' | 'Salt Lake Valley' | 'Cache Valley';
+  description: string;
 }
 
 export interface VendorCatalogItem {
@@ -201,6 +212,7 @@ export const DefaultWeddingCatalog = {
   ],
 
   CEREMONY_TYPES: [
+    'LDS Temple Sealing',
     'Outdoor Garden',
     'Mountain Lodge / Canyon',
     'Historic Estate',
@@ -218,7 +230,9 @@ export const DefaultWeddingCatalog = {
   CITIES: [
     { name: 'Provo, UT', lat: 40.2338, lng: -111.6585 },
     { name: 'Orem, UT', lat: 40.2969, lng: -111.6946 },
+    { name: 'Lindon, UT', lat: 40.3433, lng: -111.721 },
     { name: 'Lehi, UT', lat: 40.3916, lng: -111.8508 },
+    { name: 'Saratoga Springs, UT', lat: 40.3214, lng: -111.9013 },
     { name: 'American Fork, UT', lat: 40.3769, lng: -111.7958 },
     { name: 'Sundance / Provo Canyon', lat: 40.3934, lng: -111.5888 },
     { name: 'Alpine, UT', lat: 40.4533, lng: -111.778 },
