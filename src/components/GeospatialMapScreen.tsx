@@ -77,6 +77,91 @@ interface GeoBounds {
   east: number;
 }
 
+interface LabelBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+interface PlacedPinLabel {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  anchor: 'middle' | 'start' | 'end';
+  box: LabelBox;
+}
+
+function boxesOverlap(a: LabelBox, b: LabelBox, pad = 4): boolean {
+  return !(
+    a.x2 + pad < b.x1 ||
+    a.x1 - pad > b.x2 ||
+    a.y2 + pad < b.y1 ||
+    a.y1 - pad > b.y2
+  );
+}
+
+function insideCanvas(box: LabelBox, w: number, h: number): boolean {
+  return box.x1 >= 8 && box.x2 <= w - 8 && box.y1 >= 8 && box.y2 <= h - 8;
+}
+
+function candidateLabelPositions(
+  px: number,
+  py: number,
+  radius: number,
+  textWidth: number,
+  textHeight: number,
+  preferTop: boolean
+): Array<{ x: number; y: number; anchor: 'middle' | 'start' | 'end'; box: LabelBox }> {
+  const halfW = textWidth / 2;
+  const top = {
+    x: px,
+    y: py - radius - 7,
+    anchor: 'middle' as const,
+    box: {
+      x1: px - halfW,
+      y1: py - radius - 7 - textHeight + 2,
+      x2: px + halfW,
+      y2: py - radius - 3
+    }
+  };
+  const bottom = {
+    x: px,
+    y: py + radius + 13,
+    anchor: 'middle' as const,
+    box: {
+      x1: px - halfW,
+      y1: py + radius + 13 - textHeight + 2,
+      x2: px + halfW,
+      y2: py + radius + 17
+    }
+  };
+  const right = {
+    x: px + radius + 6,
+    y: py + 4,
+    anchor: 'start' as const,
+    box: {
+      x1: px + radius + 4,
+      y1: py - textHeight / 2 - 1,
+      x2: px + radius + 8 + textWidth,
+      y2: py + textHeight / 2 + 2
+    }
+  };
+  const left = {
+    x: px - radius - 6,
+    y: py + 4,
+    anchor: 'end' as const,
+    box: {
+      x1: px - radius - 8 - textWidth,
+      y1: py - textHeight / 2 - 1,
+      x2: px - radius - 4,
+      y2: py + textHeight / 2 + 2
+    }
+  };
+  return preferTop ? [top, bottom, right, left] : [bottom, top, right, left];
+}
+
 interface ActiveRouteState {
   originName: string;
   origin: GoogleMapsLatLngLiteral;
@@ -333,6 +418,7 @@ export function GeospatialMapScreen({
   const [onlyInRadius, setOnlyInRadius] = useState(false);
   const [selectedVendor, setSelectedVendor] = useState<ScoredVendor | null>(null);
   const [selectedTemple, setSelectedTemple] = useState<ScoredTemple | null>(null);
+  const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
   const [inquiryTarget, setInquiryTarget] = useState<ScoredVendor | null>(null);
 
   // Google Maps interactive controls state
@@ -1229,10 +1315,143 @@ export function GeospatialMapScreen({
   };
 
   // Interactive fallback canvas projection & drag-to-pan
-  const toXY = (lat: number, lng: number): [number, number] => [
-    canvasW / 2 + (lng - canvasCenter.lng) * canvasScale,
-    canvasH / 2 - (lat - canvasCenter.lat) * canvasScale
-  ];
+  const toXY = useCallback(
+    (lat: number, lng: number): [number, number] => [
+      canvasW / 2 + (lng - canvasCenter.lng) * canvasScale,
+      canvasH / 2 - (lat - canvasCenter.lat) * canvasScale
+    ],
+    [canvasW, canvasH, canvasCenter.lng, canvasCenter.lat, canvasScale]
+  );
+
+  // Collision-free 2D label placement with UI safe zones (avoids search bar & overlapping pins)
+  const { templeLabels, vendorLabels } = useMemo(() => {
+    const occupied: LabelBox[] = [
+      // Top-left floating search bar safe zone
+      { x1: 0, y1: 0, x2: 332, y2: 64 },
+      // Top-right camera controls safe zone
+      { x1: canvasW - 60, y1: 0, x2: canvasW, y2: 240 },
+      // Bottom-left legend & route bar safe zone
+      { x1: 0, y1: canvasH - (activeRoute ? 100 : 54), x2: 350, y2: canvasH },
+      // Bottom-right layers button safe zone
+      { x1: canvasW - 130, y1: canvasH - 54, x2: canvasW, y2: canvasH }
+    ];
+
+    const tMap = new Map<string, PlacedPinLabel>();
+    const vMap = new Map<string, PlacedPinLabel>();
+
+    const place = (
+      id: string,
+      text: string,
+      px: number,
+      py: number,
+      pinRadius: number,
+      preferTop: boolean,
+      forceShow: boolean,
+      target: Map<string, PlacedPinLabel>
+    ) => {
+      if (px < 10 || px > canvasW - 10 || py < 10 || py > canvasH - 10) return;
+      const textWidth = Math.max(46, text.length * 6.4 + 12);
+      const textHeight = 16;
+      const candidates = candidateLabelPositions(
+        px,
+        py,
+        pinRadius,
+        textWidth,
+        textHeight,
+        preferTop
+      );
+
+      for (const cand of candidates) {
+        if (!insideCanvas(cand.box, canvasW, canvasH)) continue;
+        if (!occupied.some((ob) => boxesOverlap(cand.box, ob, 3))) {
+          occupied.push(cand.box);
+          target.set(id, { id, text, x: cand.x, y: cand.y, anchor: cand.anchor, box: cand.box });
+          return;
+        }
+      }
+
+      if (forceShow) {
+        const fallback = candidates.find((c) => insideCanvas(c.box, canvasW, canvasH)) ?? candidates[0];
+        occupied.push(fallback.box);
+        target.set(id, {
+          id,
+          text,
+          x: fallback.x,
+          y: fallback.y,
+          anchor: fallback.anchor,
+          box: fallback.box
+        });
+      }
+    };
+
+    // Reserve Temple pin circles first so venue labels never sit over temple medallions
+    if (showTemplesLayer) {
+      scoredTemples.forEach((st) => {
+        const [tx, ty] = toXY(st.temple.lat, st.temple.lng);
+        if (tx >= -20 && tx <= canvasW + 20 && ty >= -20 && ty <= canvasH + 20) {
+          occupied.push({ x1: tx - 14, y1: ty - 14, x2: tx + 14, y2: ty + 14 });
+        }
+      });
+
+      // Place hovered/selected temple label first, then remaining LDS temples
+      const orderedTemples = [...scoredTemples].sort((a, b) => {
+        const aTop =
+          a.temple.id === hoveredPinId || a.temple.id === selectedTemple?.temple.id ? 1 : 0;
+        const bTop =
+          b.temple.id === hoveredPinId || b.temple.id === selectedTemple?.temple.id ? 1 : 0;
+        return bTop - aTop;
+      });
+
+      orderedTemples.forEach((st) => {
+        const [tx, ty] = toXY(st.temple.lat, st.temple.lng);
+        const isFocus =
+          st.temple.id === hoveredPinId || st.temple.id === selectedTemple?.temple.id;
+        place(
+          st.temple.id,
+          shortTempleLabel(st.temple.name),
+          tx,
+          ty,
+          isFocus ? 17 : 14,
+          true,
+          isFocus,
+          tMap
+        );
+      });
+    }
+
+    // Place venue/vendor labels (selected/hovered first, then verified, avoiding all collisions)
+    const orderedVendors = [...visibleMapVendors].sort((a, b) => {
+      const aFocus =
+        a.vendor.id === hoveredPinId || a.vendor.id === selectedVendor?.vendor.id ? 1 : 0;
+      const bFocus =
+        b.vendor.id === hoveredPinId || b.vendor.id === selectedVendor?.vendor.id ? 1 : 0;
+      if (aFocus !== bFocus) return bFocus - aFocus;
+      return (b.vendor.verified ? 1 : 0) - (a.vendor.verified ? 1 : 0);
+    });
+
+    orderedVendors.forEach((sv) => {
+      const [vx, vy] = toXY(sv.vendor.lat, sv.vendor.lng);
+      const isFocus =
+        sv.vendor.id === hoveredPinId || sv.vendor.id === selectedVendor?.vendor.id;
+      if (!isFocus && canvasZoom < 10.6) return;
+      const shortName = sv.vendor.businessName.split(' ').slice(0, 2).join(' ');
+      place(sv.vendor.id, shortName, vx, vy, isFocus ? 12 : 9, false, isFocus, vMap);
+    });
+
+    return { templeLabels: tMap, vendorLabels: vMap };
+  }, [
+    canvasW,
+    canvasH,
+    activeRoute,
+    showTemplesLayer,
+    scoredTemples,
+    visibleMapVendors,
+    hoveredPinId,
+    selectedTemple?.temple.id,
+    selectedVendor?.vendor.id,
+    canvasZoom,
+    toXY
+  ]);
 
   const toPoints = (coords: Array<[number, number]>) =>
     coords.map(([lat, lng]) => toXY(lat, lng).join(',')).join(' ');
@@ -1635,37 +1854,45 @@ export function GeospatialMapScreen({
             {visibleMapVendors.map((sv) => {
               const [vx, vy] = toXY(sv.vendor.lat, sv.vendor.lng);
               const isSelected = selectedVendor?.vendor.id === sv.vendor.id;
+              const isHovered = hoveredPinId === sv.vendor.id;
               const pinColor = sv.withinCategoryBudget ? '#34D399' : '#F6C667';
-              const showLabel = isSelected || canvasZoom >= 11.1;
+              const placed = vendorLabels.get(sv.vendor.id);
               return (
                 <g
                   key={sv.vendor.id}
                   onPointerDown={(e) => e.stopPropagation()}
+                  onMouseEnter={() => setHoveredPinId(sv.vendor.id)}
+                  onMouseLeave={() => setHoveredPinId((prev) => (prev === sv.vendor.id ? null : prev))}
                   onClick={() => handleSelectVendorCard(sv)}
                   style={{ cursor: 'pointer' }}
                 >
-                  {isSelected && <circle cx={vx} cy={vy} r={22} fill={pinColor} fillOpacity="0.28" />}
+                  {(isSelected || isHovered) && (
+                    <circle cx={vx} cy={vy} r={21} fill={pinColor} fillOpacity="0.28" />
+                  )}
                   <circle cx={vx} cy={vy} r={isSelected ? 11 : 8.5} fill="#142530" />
                   <circle cx={vx} cy={vy} r={isSelected ? 9.2 : 7} fill="#FFFDF9" />
                   <circle cx={vx} cy={vy} r={isSelected ? 6.8 : 5} fill={pinColor} />
-                  {showLabel && (
-                    <text
-                      x={vx}
-                      y={vy + 20}
-                      textAnchor="middle"
-                      fill={mapLayer === 'terrain' ? '#23191B' : '#E9F2F7'}
-                      fontSize="10.5"
-                      fontWeight="600"
-                      style={{
-                        pointerEvents: 'none',
-                        textShadow:
-                          mapLayer === 'terrain'
-                            ? '0 1px 3px rgba(255,255,255,0.9)'
-                            : '0 1px 4px rgba(0,0,0,0.92)'
-                      }}
-                    >
-                      {sv.vendor.businessName.split(' ').slice(0, 2).join(' ')}
-                    </text>
+                  {placed && (
+                    <g style={{ pointerEvents: 'none' }}>
+                      <rect
+                        x={placed.box.x1}
+                        y={placed.box.y1}
+                        width={placed.box.x2 - placed.box.x1}
+                        height={placed.box.y2 - placed.box.y1}
+                        rx={5}
+                        fill={mapLayer === 'terrain' ? 'rgba(255,253,249,0.88)' : 'rgba(17,32,41,0.82)'}
+                      />
+                      <text
+                        x={placed.x}
+                        y={placed.y}
+                        textAnchor={placed.anchor}
+                        fill={mapLayer === 'terrain' ? '#23191B' : '#F3F7FA'}
+                        fontSize="10.2"
+                        fontWeight="600"
+                      >
+                        {placed.text}
+                      </text>
+                    </g>
                   )}
                 </g>
               );
@@ -1677,20 +1904,24 @@ export function GeospatialMapScreen({
                 const [tx, ty] = toXY(st.temple.lat, st.temple.lng);
                 if (tx < -40 || tx > canvasW + 40 || ty < -40 || ty > canvasH + 40) return null;
                 const isSelected = selectedTemple?.temple.id === st.temple.id;
+                const isHovered = hoveredPinId === st.temple.id;
                 const r = isSelected ? 16 : 13;
+                const placed = templeLabels.get(st.temple.id);
                 return (
                   <g
                     key={st.temple.id}
                     onPointerDown={(e) => e.stopPropagation()}
+                    onMouseEnter={() => setHoveredPinId(st.temple.id)}
+                    onMouseLeave={() => setHoveredPinId((prev) => (prev === st.temple.id ? null : prev))}
                     onClick={() => handleSelectTempleCard(st)}
                     style={{ cursor: 'pointer' }}
                   >
                     <circle
                       cx={tx}
                       cy={ty}
-                      r={isSelected ? 26 : 20}
+                      r={isSelected || isHovered ? 26 : 20}
                       fill="#E3C07B"
-                      fillOpacity={isSelected ? 0.34 : 0.2}
+                      fillOpacity={isSelected || isHovered ? 0.36 : 0.2}
                     />
                     <circle
                       cx={tx}
@@ -1705,23 +1936,30 @@ export function GeospatialMapScreen({
                       fill="#9C762F"
                     />
                     <rect x={tx - 1.2} y={ty + 2} width={2.4} height={4.5} rx={0.8} fill="#FFFBF2" />
-                    <text
-                      x={tx}
-                      y={ty - r - 6}
-                      textAnchor="middle"
-                      fill={canvasTheme.templeLabelFill}
-                      fontSize={isSelected ? '11.5' : '10.5'}
-                      fontWeight="700"
-                      style={{
-                        pointerEvents: 'none',
-                        textShadow:
-                          mapLayer === 'terrain'
-                            ? '0 1px 3px rgba(255,255,255,0.9)'
-                            : '0 1px 5px rgba(0,0,0,0.95)'
-                      }}
-                    >
-                      {shortTempleLabel(st.temple.name)}
-                    </text>
+                    {placed && (
+                      <g style={{ pointerEvents: 'none' }}>
+                        <rect
+                          x={placed.box.x1}
+                          y={placed.box.y1}
+                          width={placed.box.x2 - placed.box.x1}
+                          height={placed.box.y2 - placed.box.y1}
+                          rx={6}
+                          fill={mapLayer === 'terrain' ? 'rgba(255,251,242,0.92)' : 'rgba(20,31,38,0.88)'}
+                          stroke="rgba(227,192,123,0.45)"
+                          strokeWidth="0.9"
+                        />
+                        <text
+                          x={placed.x}
+                          y={placed.y}
+                          textAnchor={placed.anchor}
+                          fill={canvasTheme.templeLabelFill}
+                          fontSize={isSelected ? '11' : '10.2'}
+                          fontWeight="700"
+                        >
+                          {placed.text}
+                        </text>
+                      </g>
+                    )}
                   </g>
                 );
               })}

@@ -131,36 +131,32 @@ export function AiBudgetChatScreen({
                   </div>
 
                   <div style={{ borderTop: '1px solid var(--outline-variant)', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    {visibleRanges.map((r) => {
-                      const sign = r.delta > 0 ? '+' : '';
-                      return (
-                        <div
-                          key={r.category}
-                          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13 }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>#{r.priorityRank}</span>
-                            <span style={{ fontWeight: 600 }}>{r.category}</span>
-                            {r.locked && <Lock size={11} color="var(--tertiary)" />}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                            {r.delta !== 0 && (
-                              <span
-                                style={{
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                  color: r.delta > 0 ? 'var(--secondary)' : 'var(--tertiary)'
-                                }}
-                              >
-                                {sign}
-                                {BudgetRebalancer.formatCurrency(r.delta)}
-                              </span>
-                            )}
-                            <strong>{BudgetRebalancer.formatCurrency(r.suggestedIdeal)}</strong>
-                          </div>
+                    {visibleRanges.map((r) => (
+                      <div
+                        key={r.category}
+                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 13 }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>#{r.priorityRank}</span>
+                          <span style={{ fontWeight: 600 }}>{r.category}</span>
+                          {r.locked && <Lock size={11} color="var(--tertiary)" />}
                         </div>
-                      );
-                    })}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {r.delta !== 0 && (
+                            <span
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                color: r.delta > 0 ? 'var(--secondary)' : 'var(--tertiary)'
+                              }}
+                            >
+                              {BudgetRebalancer.formatSignedCurrency(r.delta)}
+                            </span>
+                          )}
+                          <strong>{BudgetRebalancer.formatCurrency(r.suggestedIdeal)}</strong>
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
                   {turn.proposal.ranges.length > 4 && (

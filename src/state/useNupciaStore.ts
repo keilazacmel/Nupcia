@@ -22,7 +22,7 @@ import {
   WorkspaceMode
 } from '../domain/models';
 
-const STORAGE_KEY = 'nupcia_web_state_v2';
+const STORAGE_KEY = 'nupcia_web_state_v3';
 const THEME_KEY = 'nupcia_theme_v1';
 
 export type GuideStepId = 'budget' | 'map' | 'concierge' | 'event_hub';
@@ -247,18 +247,46 @@ export function useNupciaStore() {
       .sort((a, b) => b.affinityScore - a.affinityScore);
   }, [state.vendors, state.wedding, state.allocations]);
 
+  const coupleRequests = useMemo(() => {
+    const activeCoupleId = state.wedding?.id ?? DEMO_USER_ID;
+    return state.requests.filter((r) => r.coupleId === activeCoupleId);
+  }, [state.requests, state.wedding?.id]);
+
+  const activeVendorRequests = useMemo(() => {
+    if (!state.myVendorProfile) return state.requests;
+    return state.requests.filter((r) => r.vendorId === state.myVendorProfile!.id);
+  }, [state.requests, state.myVendorProfile]);
+
+  const activeVendorTasks = useMemo(() => {
+    const reqIds = new Set(activeVendorRequests.map((r) => r.id));
+    if (!state.myVendorProfile) return state.vendorTasks;
+    return state.vendorTasks.filter(
+      (t) =>
+        reqIds.has(t.serviceRequestId) ||
+        t.category.toLowerCase() === state.myVendorProfile!.category.toLowerCase()
+    );
+  }, [state.vendorTasks, activeVendorRequests, state.myVendorProfile]);
+
+  const activeVendorCalendarBlocks = useMemo(() => {
+    const reqIds = new Set(activeVendorRequests.map((r) => r.id));
+    if (!state.myVendorProfile) return state.vendorCalendarBlocks;
+    return state.vendorCalendarBlocks.filter(
+      (b) => b.blockType === 'MANUAL_BLOCK' || reqIds.has(b.serviceRequestId)
+    );
+  }, [state.vendorCalendarBlocks, activeVendorRequests, state.myVendorProfile]);
+
   const readinessReport = useMemo(() => {
     return GeoMatchEngine.computeReadiness(
       state.wedding,
       state.allocations,
-      state.requests,
+      coupleRequests,
       state.guests,
       state.stationeryDesigns
     );
   }, [
     state.wedding,
     state.allocations,
-    state.requests,
+    coupleRequests,
     state.guests,
     state.stationeryDesigns
   ]);
@@ -1011,6 +1039,10 @@ export function useNupciaStore() {
 
   return {
     ...state,
+    coupleRequests,
+    activeVendorRequests,
+    activeVendorTasks,
+    activeVendorCalendarBlocks,
     scoredVendors,
     readinessReport,
     selectedCoupleTab,

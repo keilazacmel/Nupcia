@@ -40,7 +40,15 @@ export const BudgetRebalancer = {
 
   formatCurrency(amount: number): string {
     const rounded = Math.round(amount);
-    return '$' + rounded.toLocaleString('en-US');
+    const sign = rounded < 0 ? '-' : '';
+    return `${sign}$${Math.abs(rounded).toLocaleString('en-US')}`;
+  },
+
+  formatSignedCurrency(amount: number): string {
+    const rounded = Math.round(amount);
+    if (rounded === 0) return '$0';
+    const sign = rounded > 0 ? '+' : '-';
+    return `${sign}$${Math.abs(rounded).toLocaleString('en-US')}`;
   },
 
   computeInitialAllocations(totalBudget: number, priorityOrder: string[]): BudgetAllocation[] {

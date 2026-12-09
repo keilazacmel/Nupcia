@@ -879,6 +879,26 @@ function WebsiteTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Preview Clarity Notice */}
+      <div
+        className="card-subtle"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
+          padding: '10px 14px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span className="badge badge-tertiary">In-App Preview</span>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+            Live studio mockup — demo URL below is for preview only (not a public guest route yet).
+          </span>
+        </div>
+      </div>
+
       {/* Live Mini Preview */}
       <div
         style={{
@@ -990,10 +1010,10 @@ function WebsiteTab({
             className="btn btn-outline btn-sm"
             onClick={() => {
               navigator.clipboard?.writeText(`https://${liveUrl}`).catch(() => {});
-              onCopyLink('Website link copied');
+              onCopyLink('Preview URL copied (in-app studio mockup)');
             }}
           >
-            <Copy size={14} /> Copy link
+            <Copy size={14} /> Copy preview URL
           </button>
         </div>
       </div>

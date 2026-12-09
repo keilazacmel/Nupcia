@@ -76,10 +76,7 @@ export function generateConciergeReply(
     .filter((r) => Math.abs(r.delta) >= 50)
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))
     .slice(0, 3)
-    .map((r) => {
-      const sign = r.delta > 0 ? '+' : '';
-      return `${r.category} (${sign}${BudgetRebalancer.formatCurrency(r.delta)})`;
-    });
+    .map((r) => `${r.category} (${BudgetRebalancer.formatSignedCurrency(r.delta)})`);
 
   const message = isSavingPrompt
     ? `Trimmed ${focusLabel} for ${coupleNames} while protecting locked categories (${BudgetRebalancer.formatCurrency(proposal.totalProposed)} / ${BudgetRebalancer.formatCurrency(proposal.totalBudget)}).`

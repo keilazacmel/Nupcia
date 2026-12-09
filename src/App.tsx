@@ -160,9 +160,9 @@ export default function App() {
               key={`vendor_${store.resetVersion}`}
               vendorProfile={store.myVendorProfile}
               catalogItems={store.myCatalogItems}
-              requests={store.requests}
-              tasks={store.vendorTasks}
-              calendarBlocks={store.vendorCalendarBlocks}
+              requests={store.activeVendorRequests}
+              tasks={store.activeVendorTasks}
+              calendarBlocks={store.activeVendorCalendarBlocks}
               onAcceptRequest={store.acceptRequestAsVendor}
               onCounterOffer={store.counterOfferAsVendor}
               onTransitionRequest={store.transitionRequestStatus}
@@ -280,7 +280,7 @@ export default function App() {
             <CoupleHomeScreen
               wedding={store.wedding}
               allocations={store.allocations}
-              requests={store.requests}
+              requests={store.coupleRequests}
               readiness={store.readinessReport}
               guide={store.guide}
               onStartGuide={store.startGuide}
@@ -297,7 +297,7 @@ export default function App() {
           {store.selectedCoupleTab === 1 && (
             <AiBudgetChatScreen
               turns={store.chatTurns}
-              requests={store.requests}
+              requests={store.coupleRequests}
               isThinking={store.isAiThinking}
               onSendPrompt={store.sendAiPrompt}
               onApplyProposal={store.applyProposalFromChat}
@@ -309,7 +309,7 @@ export default function App() {
             <GeospatialMapScreen
               wedding={store.wedding}
               scoredVendors={store.scoredVendors}
-              requests={store.requests}
+              requests={store.coupleRequests}
               darkMode={store.darkMode}
               selectedCategory={store.mapCategoryFilter}
               onSelectCategory={store.setMapCategoryFilter}

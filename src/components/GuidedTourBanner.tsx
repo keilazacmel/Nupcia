@@ -14,16 +14,16 @@ export const GUIDE_STEPS: GuideStepMeta[] = [
   {
     id: 'budget',
     tab: 0,
-    title: 'Review budget & Next Best Action',
-    hint: 'Check your Readiness Index, click "Go now", or edit a category row.',
+    title: 'Review budget & action',
+    hint: 'Check Readiness or edit a category.',
     cta: 'Open Home',
     icon: TrendingUp
   },
   {
     id: 'map',
     tab: 2,
-    title: 'Explore vendors on Utah Map',
-    hint: 'Filter by category or budget, inspect a pin, or send an inquiry.',
+    title: 'Explore Utah Map',
+    hint: 'Inspect temples, venues & routes.',
     cta: 'Open Utah Map',
     icon: Compass
   },
@@ -31,7 +31,7 @@ export const GUIDE_STEPS: GuideStepMeta[] = [
     id: 'concierge',
     tab: 1,
     title: 'Consult AI Concierge',
-    hint: 'Run a prompt and apply a deterministic budget rebalance.',
+    hint: 'Rebalance budget in one click.',
     cta: 'Open AI Concierge',
     icon: Sparkles
   },
@@ -39,7 +39,7 @@ export const GUIDE_STEPS: GuideStepMeta[] = [
     id: 'event_hub',
     tab: 3,
     title: 'Organize Event Hub',
-    hint: 'Update guests & seating, log a gift, approve stationery, or publish site.',
+    hint: 'Manage guests, gifts & stationery.',
     cta: 'Open Event Hub',
     icon: PartyPopper
   }
