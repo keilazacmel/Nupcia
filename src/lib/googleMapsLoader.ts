@@ -22,6 +22,12 @@ export interface GoogleMapsBoundsInstance {
   getSouthWest(): GoogleMapsLatLngObject;
 }
 
+export type MapLayerType = 'roadmap' | 'satellite' | 'hybrid' | 'terrain';
+
+export interface GoogleMapsTrafficLayerInstance {
+  setMap(map: GoogleMapsMapInstance | null): void;
+}
+
 export interface GoogleMapsMapInstance {
   setCenter(latLng: GoogleMapsLatLngLiteral): void;
   setZoom(zoom: number): void;
@@ -29,6 +35,7 @@ export interface GoogleMapsMapInstance {
   getBounds(): GoogleMapsBoundsInstance | null | undefined;
   panTo(latLng: GoogleMapsLatLngLiteral): void;
   fitBounds(bounds: GoogleMapsBoundsInstance, padding?: number): void;
+  setMapTypeId(mapTypeId: MapLayerType): void;
   setOptions(options: Record<string, unknown>): void;
   addListener(eventName: string, handler: () => void): { remove(): void };
 }
@@ -53,6 +60,7 @@ export interface GoogleMapsNamespace {
     Map: new (el: HTMLElement, opts: Record<string, unknown>) => GoogleMapsMapInstance;
     Marker: new (opts: Record<string, unknown>) => GoogleMapsMarkerInstance;
     Circle: new (opts: Record<string, unknown>) => GoogleMapsCircleInstance;
+    TrafficLayer: new () => GoogleMapsTrafficLayerInstance;
     InfoWindow: new (opts?: Record<string, unknown>) => GoogleMapsInfoWindowInstance;
     LatLngBounds: new () => GoogleMapsBoundsInstance;
     Size: new (width: number, height: number) => unknown;
