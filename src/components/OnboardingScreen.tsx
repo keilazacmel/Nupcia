@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Heart, Play, Store } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Heart, Play } from 'lucide-react';
 import { BudgetRebalancer } from '../domain/budgetRebalancer';
 import { DefaultWeddingCatalog } from '../domain/models';
 
 interface OnboardingScreenProps {
-  onSwitchToVendor: () => void;
+  onBackToWelcome: () => void;
   onLoadQuickDemo: () => void;
   onComplete: (params: {
     brideName: string;
@@ -24,7 +24,7 @@ interface OnboardingScreenProps {
 }
 
 export function OnboardingScreen({
-  onSwitchToVendor,
+  onBackToWelcome,
   onLoadQuickDemo,
   onComplete
 }: OnboardingScreenProps) {
@@ -93,8 +93,8 @@ export function OnboardingScreen({
             <button type="button" className="btn btn-tonal btn-sm" onClick={onLoadQuickDemo}>
               <Play size={13} /> Instant Demo
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onSwitchToVendor}>
-              <Store size={14} /> Vendor Portal
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onBackToWelcome}>
+              <ArrowLeft size={14} /> Welcome
             </button>
           </div>
         </div>

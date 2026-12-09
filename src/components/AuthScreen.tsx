@@ -1,8 +1,9 @@
-import { MapPin, Moon, Play, Sparkles, Store, Sun, Wand2 } from 'lucide-react';
+import { BookOpen, MapPin, Moon, Play, Sparkles, Store, Sun, Wand2 } from 'lucide-react';
 
 interface AuthScreenProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onOpenUserGuide: () => void;
   onEnterCoupleDemo: () => void;
   onEnterVendorDemo: () => void;
   onStartOnboarding: () => void;
@@ -36,6 +37,7 @@ export function NupciaCrest({ size = 96 }: { size?: number }) {
 export function AuthScreen({
   darkMode,
   onToggleDarkMode,
+  onOpenUserGuide,
   onEnterCoupleDemo,
   onEnterVendorDemo,
   onStartOnboarding
@@ -53,6 +55,16 @@ export function AuthScreen({
           'radial-gradient(circle at top, var(--primary-container) 0%, var(--bg) 52%, var(--bg) 100%)'
       }}
     >
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={onOpenUserGuide}
+        style={{ position: 'absolute', top: 18, left: 18 }}
+      >
+        <BookOpen size={15} />
+        User Guide
+      </button>
+
       <button
         type="button"
         className="btn btn-ghost btn-sm"

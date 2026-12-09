@@ -7,7 +7,6 @@ import {
   ChevronUp,
   ClipboardCheck,
   Edit3,
-  Heart,
   Package,
   Plus,
   Trash2
@@ -47,7 +46,6 @@ interface VendorPortalScreenProps {
   }) => void;
   onAddManualBlock: (title: string, date: string) => void;
   onDeleteCalendarBlock: (blockId: string) => void;
-  onSwitchToCouple: () => void;
 }
 
 export function VendorPortalScreen(props: VendorPortalScreenProps) {
@@ -85,14 +83,6 @@ export function VendorPortalScreen(props: VendorPortalScreenProps) {
             {pendingCount} pending inquir{pendingCount === 1 ? 'y' : 'ies'} · {activeTaskCount} active tasks
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm"
-          style={{ background: 'rgba(255,255,255,0.18)', color: '#FFFBF8' }}
-          onClick={props.onSwitchToCouple}
-        >
-          <Heart size={14} /> Couple Mode
-        </button>
       </div>
 
       <div className="subtabs">

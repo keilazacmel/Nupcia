@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  BookOpen,
   Compass,
   Home,
   LogOut,
@@ -15,11 +16,14 @@ import { AiBudgetChatScreen } from './components/AiBudgetChatScreen';
 import { AuthScreen, NupciaCrest } from './components/AuthScreen';
 import { CoupleHomeScreen } from './components/CoupleHomeScreen';
 import { EventHubScreen } from './components/EventHubScreen';
+import { FirstTimeGuideModal, GuideAudience } from './components/FirstTimeGuideModal';
 import { GeospatialMapScreen } from './components/GeospatialMapScreen';
 import { GuidedTourBanner } from './components/GuidedTourBanner';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { VendorPortalScreen } from './components/VendorPortalScreen';
 import { useNupciaStore } from './state/useNupciaStore';
+
+const FIRST_GUIDE_SEEN_KEY = 'nupcia_user_guide_seen_v1';
 
 const COUPLE_TABS = [
   { label: 'Home', mobileLabel: 'Home', icon: Home },
@@ -28,8 +32,26 @@ const COUPLE_TABS = [
   { label: 'Event Hub', mobileLabel: 'Event Hub', icon: PartyPopper }
 ];
 
+function shouldShowFirstTimeGuide(): boolean {
+  try {
+    return localStorage.getItem(FIRST_GUIDE_SEEN_KEY) !== '1';
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const store = useNupciaStore();
+  const [userGuideOpen, setUserGuideOpen] = useState<boolean>(shouldShowFirstTimeGuide);
+
+  const closeUserGuide = () => {
+    setUserGuideOpen(false);
+    try {
+      localStorage.setItem(FIRST_GUIDE_SEEN_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   // Scroll smoothly to top on route, workspace, or primary tab change
   useEffect(() => {
@@ -41,6 +63,10 @@ export default function App() {
     store.selectedCoupleTab
   ]);
 
+  const guideAudience: GuideAudience = !store.profile
+    ? 'WELCOME'
+    : store.profile.workspaceMode;
+
   // 1. Welcome Screen
   if (!store.profile) {
     return (
@@ -48,21 +74,27 @@ export default function App() {
         <AuthScreen
           darkMode={store.darkMode}
           onToggleDarkMode={store.toggleDarkMode}
+          onOpenUserGuide={() => setUserGuideOpen(true)}
           onEnterCoupleDemo={() => store.enterDemoMode('COUPLE')}
           onEnterVendorDemo={() => store.enterDemoMode('VENDOR')}
           onStartOnboarding={() => store.startFreshOnboarding()}
+        />
+        <FirstTimeGuideModal
+          open={userGuideOpen}
+          audience="WELCOME"
+          onClose={closeUserGuide}
         />
         {store.toast && <div className="toast">{store.toast}</div>}
       </>
     );
   }
 
-  // 2. Bridal Onboarding Wizard
+  // 2. Bridal Onboarding Wizard (Couple role only)
   if (store.profile.workspaceMode === 'COUPLE' && !store.profile.onboardingDone) {
     return (
       <>
         <OnboardingScreen
-          onSwitchToVendor={() => store.switchWorkspace('VENDOR')}
+          onBackToWelcome={store.signOut}
           onLoadQuickDemo={() => store.enterDemoMode('COUPLE')}
           onComplete={store.completeOnboarding}
         />
@@ -71,7 +103,7 @@ export default function App() {
     );
   }
 
-  // 3. Vendor B2B Portal Shell
+  // 3. Vendor B2B Portal Shell (Strictly Vendor — no Couple Mode button)
   if (store.profile.workspaceMode === 'VENDOR') {
     return (
       <div className="app-shell">
@@ -87,15 +119,15 @@ export default function App() {
           <button type="button" className="nav-item active">
             <Store size={17} /> Vendor Studio
           </button>
-          <button
-            type="button"
-            className="nav-item"
-            onClick={() => store.switchWorkspace('COUPLE')}
-          >
-            <Home size={17} /> Couple Mode
-          </button>
 
           <div className="rail-footer">
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => setUserGuideOpen(true)}
+            >
+              <BookOpen size={17} /> User Guide
+            </button>
             <button type="button" className="nav-item" onClick={store.toggleDarkMode}>
               {store.darkMode ? <Sun size={17} /> : <Moon size={17} />}
               {store.darkMode ? 'Light Atelier' : 'Candlelit Dark'}
@@ -118,8 +150,8 @@ export default function App() {
             mode="VENDOR"
             isDemo={store.profile.isDemo}
             darkMode={store.darkMode}
+            onOpenUserGuide={() => setUserGuideOpen(true)}
             onToggleDarkMode={store.toggleDarkMode}
-            onSwitchMode={() => store.switchWorkspace('COUPLE')}
             onReset={() => store.enterDemoMode('VENDOR')}
             onSignOut={store.signOut}
           />
@@ -139,16 +171,21 @@ export default function App() {
               onSaveCatalogItem={store.saveCatalogPackage}
               onAddManualBlock={store.addManualBlock}
               onDeleteCalendarBlock={store.deleteCalendarBlock}
-              onSwitchToCouple={() => store.switchWorkspace('COUPLE')}
             />
           </div>
         </main>
+
+        <FirstTimeGuideModal
+          open={userGuideOpen}
+          audience={guideAudience}
+          onClose={closeUserGuide}
+        />
         {store.toast && <div className="toast">{store.toast}</div>}
       </div>
     );
   }
 
-  // 4. Couple Portal Shell
+  // 4. Couple Portal Shell (Strictly Couple — no Vendor Portal button)
   return (
     <div className="app-shell">
       <aside className="side-rail">
@@ -175,6 +212,13 @@ export default function App() {
         })}
 
         <div className="rail-footer">
+          <button
+            type="button"
+            className="nav-item"
+            onClick={() => setUserGuideOpen(true)}
+          >
+            <BookOpen size={17} /> User Guide
+          </button>
           {store.guide.dismissed && (
             <button
               type="button"
@@ -187,13 +231,6 @@ export default function App() {
               <Compass size={17} /> Quick Guide ({store.guide.completedSteps.length}/4)
             </button>
           )}
-          <button
-            type="button"
-            className="nav-item"
-            onClick={() => store.switchWorkspace('VENDOR')}
-          >
-            <Store size={17} /> Vendor Portal
-          </button>
           <button type="button" className="nav-item" onClick={store.toggleDarkMode}>
             {store.darkMode ? <Sun size={17} /> : <Moon size={17} />}
             {store.darkMode ? 'Light Atelier' : 'Candlelit Dark'}
@@ -221,8 +258,8 @@ export default function App() {
               : 'Emma & Liam (Provo, UT)'
           }
           darkMode={store.darkMode}
+          onOpenUserGuide={() => setUserGuideOpen(true)}
           onToggleDarkMode={store.toggleDarkMode}
-          onSwitchMode={() => store.switchWorkspace('VENDOR')}
           onReset={() => store.enterDemoMode('COUPLE')}
           onSignOut={store.signOut}
         />
@@ -279,7 +316,6 @@ export default function App() {
               onClearHighlight={store.clearHighlightedVendor}
               onSendInquiry={store.sendInquiryToVendor}
               onLoadDemoVendors={store.loadDemoVendors}
-              onSwitchToVendorPortal={() => store.switchWorkspace('VENDOR')}
               onExploreInteraction={() => store.completeGuideStep('map')}
             />
           )}
@@ -325,6 +361,11 @@ export default function App() {
         })}
       </nav>
 
+      <FirstTimeGuideModal
+        open={userGuideOpen}
+        audience={guideAudience}
+        onClose={closeUserGuide}
+      />
       {store.toast && <div className="toast">{store.toast}</div>}
     </div>
   );
@@ -335,8 +376,8 @@ function TopRibbon({
   isDemo,
   coupleLabel,
   darkMode,
+  onOpenUserGuide,
   onToggleDarkMode,
-  onSwitchMode,
   onReset,
   onSignOut
 }: {
@@ -344,8 +385,8 @@ function TopRibbon({
   isDemo: boolean;
   coupleLabel?: string;
   darkMode: boolean;
+  onOpenUserGuide: () => void;
   onToggleDarkMode: () => void;
-  onSwitchMode: () => void;
   onReset: () => void;
   onSignOut: () => void;
 }) {
@@ -359,8 +400,8 @@ function TopRibbon({
         </span>
       </div>
       <div className="top-ribbon-actions">
-        <button type="button" className="btn btn-outline btn-xs" onClick={onSwitchMode}>
-          {mode === 'COUPLE' ? 'Vendor Portal' : 'Couple Mode'}
+        <button type="button" className="btn btn-ghost btn-xs" onClick={onOpenUserGuide}>
+          <BookOpen size={13} /> Guide
         </button>
         <button type="button" className="btn btn-ghost btn-xs" onClick={onReset} title="Reset demo data">
           <RotateCcw size={13} /> Reset Demo

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Compass, Crosshair, MapPin, Minus, Plus, Star, Store, X } from 'lucide-react';
+import { Check, Compass, Crosshair, MapPin, Minus, Plus, Star, X } from 'lucide-react';
 import { BudgetRebalancer } from '../domain/budgetRebalancer';
 import { ScoredVendor } from '../domain/geoMatchEngine';
 import { DefaultWeddingCatalog, ServiceRequest, VendorProfile, Wedding } from '../domain/models';
@@ -14,7 +14,6 @@ interface GeospatialMapScreenProps {
   onClearHighlight: () => void;
   onSendInquiry: (vendor: VendorProfile, pkgTitle: string, budget: number, notes: string) => void;
   onLoadDemoVendors: () => void;
-  onSwitchToVendorPortal: () => void;
   onExploreInteraction: () => void;
 }
 
@@ -67,7 +66,6 @@ export function GeospatialMapScreen({
   onClearHighlight,
   onSendInquiry,
   onLoadDemoVendors,
-  onSwitchToVendorPortal,
   onExploreInteraction
 }: GeospatialMapScreenProps) {
   const [onlyInBudget, setOnlyInBudget] = useState(false);
@@ -477,9 +475,6 @@ export function GeospatialMapScreen({
             )}
             <button type="button" className="btn btn-outline btn-sm" onClick={onLoadDemoVendors}>
               Reload Utah vendors
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onSwitchToVendorPortal}>
-              <Store size={14} /> Vendor Portal
             </button>
           </div>
         </div>
