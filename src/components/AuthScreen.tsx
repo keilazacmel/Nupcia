@@ -1,6 +1,8 @@
-import { MapPin, Play, Sparkles, Store, Wand2 } from 'lucide-react';
+import { MapPin, Moon, Play, Sparkles, Store, Sun, Wand2 } from 'lucide-react';
 
 interface AuthScreenProps {
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
   onEnterCoupleDemo: () => void;
   onEnterVendorDemo: () => void;
   onStartOnboarding: () => void;
@@ -32,6 +34,8 @@ export function NupciaCrest({ size = 96 }: { size?: number }) {
 }
 
 export function AuthScreen({
+  darkMode,
+  onToggleDarkMode,
   onEnterCoupleDemo,
   onEnterVendorDemo,
   onStartOnboarding
@@ -40,6 +44,7 @@ export function AuthScreen({
     <div
       style={{
         minHeight: '100vh',
+        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -48,10 +53,20 @@ export function AuthScreen({
           'radial-gradient(circle at top, var(--primary-container) 0%, var(--bg) 52%, var(--bg) 100%)'
       }}
     >
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={onToggleDarkMode}
+        style={{ position: 'absolute', top: 18, right: 18 }}
+      >
+        {darkMode ? <Sun size={15} /> : <Moon size={15} />}
+        {darkMode ? 'Light Atelier' : 'Candlelit Dark'}
+      </button>
+
       <div
         style={{
           width: '100%',
-          maxWidth: 560,
+          maxWidth: 500,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -59,8 +74,16 @@ export function AuthScreen({
         }}
       >
         {/* Editorial Monogram Header */}
-        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-          <NupciaCrest size={108} />
+        <div
+          style={{
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 8
+          }}
+        >
+          <NupciaCrest size={92} />
           <h1
             className="font-serif"
             style={{
@@ -68,120 +91,73 @@ export function AuthScreen({
               fontWeight: 700,
               letterSpacing: '0.1em',
               color: 'var(--primary)',
-              lineHeight: 1.05
+              lineHeight: 1.02
             }}
           >
             NUPCIA
           </h1>
           <p
             style={{
-              fontSize: 13.5,
+              fontSize: 12.5,
               fontWeight: 700,
-              letterSpacing: '0.08em',
+              letterSpacing: '0.09em',
               textTransform: 'uppercase',
               color: 'var(--tertiary)'
             }}
           >
             Utah County Wedding Planning Studio
           </p>
-          <p style={{ color: 'var(--text-muted)', fontSize: 15, maxWidth: 440, lineHeight: 1.55 }}>
-            Editorial wedding planning with a deterministic AI budget concierge, Utah County
-            geospatial vendor map, B2B vendor portal, RSVP seating chart, cash registry, and
-            stationery studio.
+          <p style={{ color: 'var(--text-muted)', fontSize: 14.5, maxWidth: 390, lineHeight: 1.5, marginTop: 4 }}>
+            Smart budget rebalancing, local Utah County vendors, Event Hub, and a B2B Vendor Portal
+            in one workspace.
           </p>
         </div>
 
-        {/* Feature Highlights */}
-        <div className="card" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <FeatureRow
-            icon={<Sparkles size={20} />}
-            title="AI Concierge & Dynamic Budget"
-            subtitle="Priority-weighted budget rebalancing with real local Utah County vendor matches."
-          />
-          <FeatureRow
-            icon={<MapPin size={20} />}
-            title="Utah County Map & Affinity Match"
-            subtitle="Discover venues and vendors across Provo, Orem, Lehi, and Provo Canyon."
-          />
-          <FeatureRow
-            icon={<Store size={20} />}
-            title="Vendor Portal + RSVP & Stationery"
-            subtitle="Accepted bookings auto-create tasks, seating charts, cash funds, and print proofs."
-          />
+        {/* Concise Feature Pills */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+          <span className="badge badge-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+            <Sparkles size={13} /> AI Budget Concierge
+          </span>
+          <span className="badge badge-secondary" style={{ padding: '6px 12px', fontSize: 12 }}>
+            <MapPin size={13} /> Utah County Map
+          </span>
+          <span className="badge badge-tertiary" style={{ padding: '6px 12px', fontSize: 12 }}>
+            <Store size={13} /> Event Hub &amp; Vendor B2B
+          </span>
         </div>
 
-        {/* Action Buttons — Prominent Demo Button */}
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Primary & Secondary Actions */}
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <button
             type="button"
             className="btn btn-demo"
-            style={{ width: '100%', height: 56, fontSize: 16 }}
+            style={{ width: '100%', height: 54, fontSize: 15.5 }}
             onClick={onEnterCoupleDemo}
           >
-            <Play size={18} fill="currentColor" />
-            Demo — Probar Nupcia Ahora (Emma &amp; Liam)
+            <Play size={17} fill="currentColor" />
+            Try Interactive Demo (Emma &amp; Liam)
           </button>
 
-          <div className="grid-2">
+          <div className="grid-2" style={{ gap: 10 }}>
             <button
               type="button"
               className="btn btn-primary"
-              style={{ height: 48 }}
+              style={{ height: 46 }}
               onClick={onStartOnboarding}
             >
-              <Wand2 size={17} />
-              Crear mi boda (Onboarding)
+              <Wand2 size={16} />
+              Plan My Wedding
             </button>
             <button
               type="button"
               className="btn btn-outline"
-              style={{ height: 48 }}
+              style={{ height: 46 }}
               onClick={onEnterVendorDemo}
             >
-              <Store size={17} />
-              Demo Portal Proveedor
+              <Store size={16} />
+              Vendor Portal Demo
             </button>
           </div>
-
-          <p style={{ textAlign: 'center', fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
-            Interactive Web Edition • Pre-loaded Utah County demo data • Instant couple &amp; vendor switching
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function FeatureRow({
-  icon,
-  title,
-  subtitle
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-}) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-      <div
-        style={{
-          width: 42,
-          height: 42,
-          borderRadius: '50%',
-          background: 'var(--primary-container)',
-          color: 'var(--primary)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0
-        }}
-      >
-        {icon}
-      </div>
-      <div>
-        <div style={{ fontWeight: 700, fontSize: 14.5 }}>{title}</div>
-        <div style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 2, lineHeight: 1.45 }}>
-          {subtitle}
         </div>
       </div>
     </div>

@@ -82,17 +82,17 @@ export function generateConciergeReply(
     });
 
   const message = isSavingPrompt
-    ? `For ${coupleNames} in ${city}, I recalculated a streamlined plan trimming ${focusLabel} while strictly honoring your locked categories and keeping total allocations at ${BudgetRebalancer.formatCurrency(proposal.totalProposed)} / ${BudgetRebalancer.formatCurrency(proposal.totalBudget)}.`
-    : `I optimized your ${BudgetRebalancer.formatCurrency(proposal.totalBudget)} wedding plan for ${coupleNames} in ${city} to prioritize ${focusLabel} without exceeding your budget. ${
+    ? `Trimmed ${focusLabel} for ${coupleNames} while protecting locked categories (${BudgetRebalancer.formatCurrency(proposal.totalProposed)} / ${BudgetRebalancer.formatCurrency(proposal.totalBudget)}).`
+    : `Rebalanced ${BudgetRebalancer.formatCurrency(proposal.totalBudget)} to prioritize ${focusLabel} in ${city}.${
         scoredVendors.length > 0
-          ? `I also matched ${scoredVendors.length} verified Utah County vendor${scoredVendors.length > 1 ? 's' : ''} aligned with your ${wedding?.styleTags.join(' & ') ?? 'Classic'} style.`
-          : 'Review the exact verified ranges below and apply them in one click.'
+          ? ` Found ${scoredVendors.length} matching Utah County vendor${scoredVendors.length > 1 ? 's' : ''}.`
+          : ' Apply the updated split below in one click.'
       }`;
 
   const impactSummary =
     topChanges.length > 0
-      ? `Key shifts: ${topChanges.join(' • ')}. Committed deposits and locked categories remain 100% protected (Budget Health ${proposal.healthScore}/100).`
-      : `Your current allocations are already well balanced around your priority ranking (Budget Health ${proposal.healthScore}/100).`;
+      ? `Shifts: ${topChanges.join(' • ')} • Locked deposits protected (Health ${proposal.healthScore}/100).`
+      : `Allocations are already balanced around your priorities (Health ${proposal.healthScore}/100).`;
 
   return {
     text: message,

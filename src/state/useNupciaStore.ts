@@ -13,7 +13,6 @@ import {
   ServiceRequest,
   ServiceRequestStatus,
   StationeryDesign,
-  StationeryProductType,
   UserProfile,
   VendorCalendarBlock,
   VendorCatalogItem,
@@ -23,7 +22,16 @@ import {
   WorkspaceMode
 } from '../domain/models';
 
-const STORAGE_KEY = 'nupcia_web_state_v1';
+const STORAGE_KEY = 'nupcia_web_state_v2';
+const THEME_KEY = 'nupcia_theme_v1';
+
+export type GuideStepId = 'budget' | 'map' | 'concierge' | 'event_hub';
+
+export interface GuideProgress {
+  completedSteps: GuideStepId[];
+  dismissed: boolean;
+  started: boolean;
+}
 
 interface PersistedState {
   profile: UserProfile | null;
@@ -39,12 +47,19 @@ interface PersistedState {
   vendorTasks: VendorTask[];
   vendorCalendarBlocks: VendorCalendarBlock[];
   chatTurns: ChatTurn[];
+  guide: GuideProgress;
 }
 
 const WELCOME_CHAT: ChatTurn = {
   id: 'welcome',
   fromUser: false,
-  text: "Hi! I'm your Nupcia Editorial Wedding & Budget Concierge. I know your vision, priority ranking, and real Utah County vendors. Which category would you like to optimize or quote today?"
+  text: 'Ask me to rebalance any category or match verified Utah County vendors within your budget.'
+};
+
+const DEFAULT_GUIDE: GuideProgress = {
+  completedSteps: [],
+  dismissed: false,
+  started: false
 };
 
 const EMPTY_STATE: PersistedState = {
@@ -60,7 +75,8 @@ const EMPTY_STATE: PersistedState = {
   requests: [],
   vendorTasks: [],
   vendorCalendarBlocks: [],
-  chatTurns: [WELCOME_CHAT]
+  chatTurns: [WELCOME_CHAT],
+  guide: DEFAULT_GUIDE
 };
 
 function loadInitialState(): PersistedState {
@@ -71,20 +87,115 @@ function loadInitialState(): PersistedState {
     return {
       ...EMPTY_STATE,
       ...parsed,
-      chatTurns: parsed.chatTurns?.length ? parsed.chatTurns : [WELCOME_CHAT]
+      chatTurns: parsed.chatTurns?.length ? parsed.chatTurns : [WELCOME_CHAT],
+      guide: parsed.guide
+        ? {
+            completedSteps: Array.isArray(parsed.guide.completedSteps)
+              ? parsed.guide.completedSteps
+              : [],
+            dismissed: Boolean(parsed.guide.dismissed),
+            started: Boolean(parsed.guide.started)
+          }
+        : DEFAULT_GUIDE
     };
   } catch {
     return EMPTY_STATE;
   }
 }
 
+function loadInitialTheme(): boolean {
+  try {
+    return localStorage.getItem(THEME_KEY) === 'dark';
+  } catch {
+    return false;
+  }
+}
+
+function addGuideStep(guide: GuideProgress, step: GuideStepId): GuideProgress {
+  if (guide.completedSteps.includes(step)) return guide;
+  return {
+    ...guide,
+    completedSteps: [...guide.completedSteps, step]
+  };
+}
+
+function buildBookingArtifacts(
+  request: ServiceRequest,
+  existingBlocks: VendorCalendarBlock[],
+  existingTasks: VendorTask[]
+): { blocks: VendorCalendarBlock[]; tasks: VendorTask[] } {
+  const blockId = `blk_${request.id}`;
+  const hasBlock = existingBlocks.some((b) => b.id === blockId);
+  const blocks: VendorCalendarBlock[] = hasBlock
+    ? existingBlocks
+    : [
+        ...existingBlocks,
+        {
+          id: blockId,
+          serviceRequestId: request.id,
+          title: `${request.coupleName} Wedding (${request.category})`,
+          startDate: request.eventDate,
+          endDate: request.eventDate,
+          blockType: 'BOOKED'
+        }
+      ];
+
+  const milestones: Array<[string, string, string]> = [
+    [
+      'Contract & Deposit Confirmation',
+      `Send formal proposal for ${request.catalogItemTitle} and confirm booking deposit.`,
+      'Immediate (+3 days)'
+    ],
+    [
+      'Creative Alignment Briefing',
+      `Review style, color palette, and vision with ${request.coupleName}.`,
+      '45 days before event'
+    ],
+    [
+      'Final Logistics & Venue Access',
+      'Confirm load-in times, setup schedule, and technical needs.',
+      '10 days before event'
+    ],
+    [
+      'Event Execution & Review',
+      `Deliver services on ${request.eventDate} and request couple review.`,
+      request.eventDate
+    ]
+  ];
+
+  const existingTaskIds = new Set(existingTasks.map((t) => t.id));
+  const generated: VendorTask[] = milestones
+    .map(([title, description, dueDate], idx) => ({
+      id: `task_${request.id}_${idx + 1}`,
+      serviceRequestId: request.id,
+      coupleName: request.coupleName,
+      category: request.category,
+      title,
+      description,
+      dueDate,
+      eventDate: request.eventDate,
+      status: 'PENDING' as const,
+      milestone: true
+    }))
+    .filter((t) => !existingTaskIds.has(t.id));
+
+  return {
+    blocks,
+    tasks: [...generated, ...existingTasks]
+  };
+}
+
 export function useNupciaStore() {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const [selectedCoupleTab, setSelectedCoupleTab] = useState(0);
+  const [mapCategoryFilter, setMapCategoryFilter] = useState('All');
+  const [eventHubSubTab, setEventHubSubTab] = useState(0);
+  const [eventHubShowSeating, setEventHubShowSeating] = useState(false);
   const [highlightedVendorId, setHighlightedVendorId] = useState<string | null>(null);
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(loadInitialTheme);
+  const [resetVersion, setResetVersion] = useState(0);
 
   useEffect(() => {
     try {
@@ -96,6 +207,11 @@ export function useNupciaStore() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
+    try {
+      localStorage.setItem(THEME_KEY, darkMode ? 'dark' : 'light');
+    } catch {
+      // Ignore storage errors
+    }
   }, [darkMode]);
 
   const showToast = useCallback((msg: string) => {
@@ -104,9 +220,17 @@ export function useNupciaStore() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3400);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      showToast(next ? 'Candlelit Dark enabled' : 'Light Atelier enabled');
+      return next;
+    });
+  }, [showToast]);
 
   const scoredVendors = useMemo(() => {
     return state.vendors
@@ -131,6 +255,53 @@ export function useNupciaStore() {
     state.stationeryDesigns
   ]);
 
+  // --- Guided Tour ---
+
+  const completeGuideStep = useCallback((step: GuideStepId) => {
+    setState((prev) => ({
+      ...prev,
+      guide: addGuideStep(prev.guide, step)
+    }));
+  }, []);
+
+  const startGuide = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      guide: { ...prev.guide, started: true, dismissed: false }
+    }));
+  }, []);
+
+  const dismissGuide = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      guide: { ...prev.guide, dismissed: true }
+    }));
+    showToast('Quick guide hidden — reopen anytime from the sidebar');
+  }, [showToast]);
+
+  const reopenGuide = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      guide: { ...prev.guide, dismissed: false, started: true }
+    }));
+  }, []);
+
+  const goToGuideStep = useCallback((step: GuideStepId) => {
+    setState((prev) => ({
+      ...prev,
+      guide: { ...prev.guide, started: true, dismissed: false }
+    }));
+    if (step === 'budget') {
+      setSelectedCoupleTab(0);
+    } else if (step === 'map') {
+      setSelectedCoupleTab(2);
+    } else if (step === 'concierge') {
+      setSelectedCoupleTab(1);
+    } else if (step === 'event_hub') {
+      setSelectedCoupleTab(3);
+    }
+  }, []);
+
   // --- Auth & Demo Mode ---
 
   const enterDemoMode = useCallback(
@@ -138,40 +309,51 @@ export function useNupciaStore() {
       const snap = createDemoSnapshot(mode);
       setState({
         ...snap,
-        chatTurns: [WELCOME_CHAT]
+        chatTurns: [WELCOME_CHAT],
+        guide: DEFAULT_GUIDE
       });
       setSelectedCoupleTab(0);
+      setMapCategoryFilter('All');
+      setEventHubSubTab(0);
+      setEventHubShowSeating(false);
+      setHighlightedVendorId(null);
+      setResetVersion((v) => v + 1);
       showToast(
         mode === 'VENDOR'
-          ? 'Demo Vendor Portal loaded with live Utah County inquiries & tasks'
-          : 'Demo Couple Studio loaded for Emma & Liam (Provo, UT)'
+          ? 'Vendor Portal demo loaded'
+          : 'Couple Studio demo loaded for Emma & Liam'
       );
     },
     [showToast]
   );
 
-  const startFreshOnboarding = useCallback(
-    (displayName = 'Nupcia Bride') => {
-      setState({
-        ...EMPTY_STATE,
-        profile: {
-          id: DEMO_USER_ID,
-          displayName,
-          workspaceMode: 'COUPLE',
-          onboardingDone: false,
-          isDemo: false
-        }
-      });
-      setSelectedCoupleTab(0);
-    },
-    []
-  );
+  const startFreshOnboarding = useCallback((displayName = 'Nupcia Bride') => {
+    setState({
+      ...EMPTY_STATE,
+      profile: {
+        id: DEMO_USER_ID,
+        displayName,
+        workspaceMode: 'COUPLE',
+        onboardingDone: false,
+        isDemo: false
+      }
+    });
+    setSelectedCoupleTab(0);
+    setMapCategoryFilter('All');
+    setEventHubSubTab(0);
+    setEventHubShowSeating(false);
+    setResetVersion((v) => v + 1);
+  }, []);
 
   const signOut = useCallback(() => {
     setState(EMPTY_STATE);
     localStorage.removeItem(STORAGE_KEY);
     setSelectedCoupleTab(0);
-    showToast('Returned to Nupcia welcome screen');
+    setMapCategoryFilter('All');
+    setEventHubSubTab(0);
+    setEventHubShowSeating(false);
+    setResetVersion((v) => v + 1);
+    showToast('Returned to Welcome Screen');
   }, [showToast]);
 
   const switchWorkspace = useCallback(
@@ -187,7 +369,7 @@ export function useNupciaStore() {
           }
         };
       });
-      showToast(mode === 'VENDOR' ? 'Vendor Portal activated' : 'Couple Portal activated');
+      showToast(mode === 'VENDOR' ? 'Switched to Vendor Portal' : 'Switched to Couple Mode');
     },
     [showToast]
   );
@@ -271,10 +453,12 @@ export function useNupciaStore() {
         },
         wedding,
         allocations,
-        stationeryDesigns: [starterInvitation]
+        stationeryDesigns: [starterInvitation],
+        guide: { completedSteps: [], dismissed: false, started: true }
       }));
       setSelectedCoupleTab(0);
-      showToast('Your wedding plan & smart budget are ready!');
+      setResetVersion((v) => v + 1);
+      showToast('Wedding plan & smart budget created');
     },
     [showToast]
   );
@@ -287,9 +471,10 @@ export function useNupciaStore() {
         ...prev,
         allocations: prev.allocations.map((a) =>
           a.id === id ? { ...a, allocatedAmount, spentAmount, locked } : a
-        )
+        ),
+        guide: addGuideStep(prev.guide, 'budget')
       }));
-      showToast('Budget category updated');
+      showToast('Budget updated');
     },
     [showToast]
   );
@@ -306,7 +491,11 @@ export function useNupciaStore() {
         fromUser: true,
         text: clean
       };
-      setState((prev) => ({ ...prev, chatTurns: [...prev.chatTurns, userTurn] }));
+      setState((prev) => ({
+        ...prev,
+        chatTurns: [...prev.chatTurns, userTurn],
+        guide: addGuideStep(prev.guide, 'concierge')
+      }));
       setIsAiThinking(true);
 
       setTimeout(() => {
@@ -326,7 +515,7 @@ export function useNupciaStore() {
           };
         });
         setIsAiThinking(false);
-      }, 420);
+      }, 360);
     },
     [isAiThinking]
   );
@@ -342,9 +531,61 @@ export function useNupciaStore() {
         })),
         chatTurns: prev.chatTurns.map((t) =>
           t.id === turnId ? { ...t, proposalApplied: true } : t
-        )
+        ),
+        guide: addGuideStep(addGuideStep(prev.guide, 'concierge'), 'budget')
       }));
-      showToast('Budget rebalanced according to your priorities');
+      showToast('Budget plan updated');
+    },
+    [showToast]
+  );
+
+  // --- Smart Deep-Link Actions ---
+
+  const executeNextBestAction = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      guide: addGuideStep(prev.guide, 'budget')
+    }));
+
+    if (readinessReport.nextBestActionTab === 2) {
+      if (readinessReport.nextBestActionCategory) {
+        setMapCategoryFilter(readinessReport.nextBestActionCategory);
+        showToast(`Filtered Utah Map to ${readinessReport.nextBestActionCategory}`);
+      }
+      setSelectedCoupleTab(2);
+    } else if (readinessReport.nextBestActionTab === 3) {
+      if (typeof readinessReport.nextBestActionEventSubTab === 'number') {
+        setEventHubSubTab(readinessReport.nextBestActionEventSubTab);
+      }
+      setEventHubShowSeating(Boolean(readinessReport.nextBestActionShowSeating));
+      setSelectedCoupleTab(3);
+    } else {
+      setSelectedCoupleTab(readinessReport.nextBestActionTab);
+    }
+  }, [readinessReport, showToast]);
+
+  const optimizeWithAi = useCallback(
+    (customPrompt?: string) => {
+      const prompt = customPrompt || readinessReport.nextBestActionAiPrompt;
+      setState((prev) => ({
+        ...prev,
+        guide: addGuideStep(prev.guide, 'budget')
+      }));
+      setSelectedCoupleTab(1);
+      sendAiPrompt(prompt);
+    },
+    [readinessReport.nextBestActionAiPrompt, sendAiPrompt]
+  );
+
+  const openCategoryOnMap = useCallback(
+    (category: string) => {
+      setMapCategoryFilter(category);
+      setSelectedCoupleTab(2);
+      setState((prev) => ({
+        ...prev,
+        guide: addGuideStep(prev.guide, 'budget')
+      }));
+      showToast(`Showing ${category} vendors on Utah Map`);
     },
     [showToast]
   );
@@ -352,6 +593,7 @@ export function useNupciaStore() {
   // --- Map & Vendors ---
 
   const openVendorOnMap = useCallback((vendorId: string) => {
+    setMapCategoryFilter('All');
     setHighlightedVendorId(vendorId);
     setSelectedCoupleTab(2);
   }, []);
@@ -362,7 +604,7 @@ export function useNupciaStore() {
       const merged = [...prev.vendors, ...DEMO_VENDORS.filter((d) => !existingIds.has(d.id))];
       return { ...prev, vendors: merged };
     });
-    showToast('5 Utah County vendors loaded on the map');
+    showToast('5 Utah County vendors loaded');
   }, [showToast]);
 
   const sendInquiryToVendor = useCallback(
@@ -386,7 +628,11 @@ export function useNupciaStore() {
           notes,
           status: 'PENDING'
         };
-        return { ...prev, requests: [newReq, ...prev.requests] };
+        return {
+          ...prev,
+          requests: [newReq, ...prev.requests],
+          guide: addGuideStep(prev.guide, 'map')
+        };
       });
       showToast(`Inquiry sent to ${vendor.businessName}`);
     },
@@ -401,69 +647,20 @@ export function useNupciaStore() {
         const updatedRequests = prev.requests.map((r) =>
           r.id === request.id ? { ...r, status: 'ACCEPTED' as ServiceRequestStatus } : r
         );
-        const blockId = `blk_${request.id}`;
-        const hasBlock = prev.vendorCalendarBlocks.some((b) => b.id === blockId);
-        const newBlocks: VendorCalendarBlock[] = hasBlock
-          ? prev.vendorCalendarBlocks
-          : [
-              ...prev.vendorCalendarBlocks,
-              {
-                id: blockId,
-                serviceRequestId: request.id,
-                title: `${request.coupleName} Wedding (${request.category})`,
-                startDate: request.eventDate,
-                endDate: request.eventDate,
-                blockType: 'BOOKED'
-              }
-            ];
-
-        const milestones: Array<[string, string, string]> = [
-          [
-            'Contract & Deposit Confirmation',
-            `Send formal proposal for ${request.catalogItemTitle} and confirm booking deposit.`,
-            'Immediate (+3 days)'
-          ],
-          [
-            'Creative Alignment Briefing',
-            `Review aesthetic style, color palette, and vision with ${request.coupleName}.`,
-            '45 days before event'
-          ],
-          [
-            'Final Logistics & Venue Access',
-            'Confirm venue load-in times, setup schedule, and technical needs.',
-            '10 days before event'
-          ],
-          [
-            'Event Execution & Post-Event Review',
-            `Deliver services on ${request.eventDate} and invite couple review.`,
-            request.eventDate
-          ]
-        ];
-
-        const existingTaskIds = new Set(prev.vendorTasks.map((t) => t.id));
-        const generated: VendorTask[] = milestones
-          .map(([title, description, dueDate], idx) => ({
-            id: `task_${request.id}_${idx + 1}`,
-            serviceRequestId: request.id,
-            coupleName: request.coupleName,
-            category: request.category,
-            title,
-            description,
-            dueDate,
-            eventDate: request.eventDate,
-            status: 'PENDING' as const,
-            milestone: true
-          }))
-          .filter((t) => !existingTaskIds.has(t.id));
+        const { blocks, tasks } = buildBookingArtifacts(
+          request,
+          prev.vendorCalendarBlocks,
+          prev.vendorTasks
+        );
 
         return {
           ...prev,
           requests: updatedRequests,
-          vendorCalendarBlocks: newBlocks,
-          vendorTasks: [...generated, ...prev.vendorTasks]
+          vendorCalendarBlocks: blocks,
+          vendorTasks: tasks
         };
       });
-      showToast('Inquiry accepted: date locked & 4 operational tasks created');
+      showToast('Accepted: date locked & 4 tasks created');
     },
     [showToast]
   );
@@ -478,7 +675,7 @@ export function useNupciaStore() {
             : r
         )
       }));
-      showToast('Counteroffer sent to couple');
+      showToast('Counteroffer sent');
     },
     [showToast]
   );
@@ -492,6 +689,14 @@ export function useNupciaStore() {
         let updatedTasks = prev.vendorTasks;
         let updatedBlocks = prev.vendorCalendarBlocks;
         let updatedProfile = prev.myVendorProfile;
+        let updatedGuide = prev.guide;
+
+        if (newStatus === 'ACCEPTED') {
+          const artifacts = buildBookingArtifacts(request, prev.vendorCalendarBlocks, prev.vendorTasks);
+          updatedBlocks = artifacts.blocks;
+          updatedTasks = artifacts.tasks;
+          updatedGuide = addGuideStep(prev.guide, 'budget');
+        }
 
         if (newStatus === 'CANCELLED') {
           updatedTasks = prev.vendorTasks.map((t) =>
@@ -516,32 +721,43 @@ export function useNupciaStore() {
           requests: updatedRequests,
           vendorTasks: updatedTasks,
           vendorCalendarBlocks: updatedBlocks,
-          myVendorProfile: updatedProfile
+          myVendorProfile: updatedProfile,
+          guide: updatedGuide
         };
       });
       const labels: Partial<Record<ServiceRequestStatus, string>> = {
-        COMPLETED: 'Event marked completed and added to your analytics!',
+        COMPLETED: 'Event marked completed — analytics updated',
         REJECTED: 'Inquiry declined',
-        CANCELLED: 'Booking cancelled and calendar released',
-        ACCEPTED: 'Counteroffer accepted'
+        CANCELLED: 'Booking cancelled & calendar released',
+        ACCEPTED: 'Counteroffer accepted & date booked'
       };
       showToast(labels[newStatus] ?? 'Status updated');
     },
     [showToast]
   );
 
-  const cycleVendorTaskStatus = useCallback((task: VendorTask) => {
-    const next =
-      task.status === 'PENDING'
-        ? 'IN_PROGRESS'
-        : task.status === 'IN_PROGRESS'
-          ? 'COMPLETED'
-          : 'PENDING';
-    setState((prev) => ({
-      ...prev,
-      vendorTasks: prev.vendorTasks.map((t) => (t.id === task.id ? { ...t, status: next } : t))
-    }));
-  }, []);
+  const cycleVendorTaskStatus = useCallback(
+    (task: VendorTask) => {
+      const next =
+        task.status === 'PENDING'
+          ? 'IN_PROGRESS'
+          : task.status === 'IN_PROGRESS'
+            ? 'COMPLETED'
+            : 'PENDING';
+      setState((prev) => ({
+        ...prev,
+        vendorTasks: prev.vendorTasks.map((t) => (t.id === task.id ? { ...t, status: next } : t))
+      }));
+      const label =
+        next === 'COMPLETED'
+          ? 'Task completed'
+          : next === 'IN_PROGRESS'
+            ? 'Task marked in progress'
+            : 'Task reset to pending';
+      showToast(label);
+    },
+    [showToast]
+  );
 
   const saveVendorProfile = useCallback(
     (profile: Omit<VendorProfile, 'id' | 'ownerId' | 'ratingAvg' | 'completedEventsCount'>) => {
@@ -559,7 +775,7 @@ export function useNupciaStore() {
           : [nextProfile, ...prev.vendors];
         return { ...prev, myVendorProfile: nextProfile, vendors };
       });
-      showToast('Vendor profile saved & published on the Utah County map');
+      showToast('Profile saved & published to Utah Map');
     },
     [showToast]
   );
@@ -594,7 +810,7 @@ export function useNupciaStore() {
         };
         return { ...prev, myCatalogItems: [created, ...prev.myCatalogItems] };
       });
-      showToast('Service package saved to your catalog');
+      showToast(item.id ? 'Package updated' : 'Package added to catalog');
     },
     [showToast]
   );
@@ -615,7 +831,7 @@ export function useNupciaStore() {
           }
         ]
       }));
-      showToast('Date blocked on your calendar');
+      showToast('Date blocked on calendar');
     },
     [showToast]
   );
@@ -626,7 +842,7 @@ export function useNupciaStore() {
         ...prev,
         vendorCalendarBlocks: prev.vendorCalendarBlocks.filter((b) => b.id !== blockId)
       }));
-      showToast('Calendar block removed');
+      showToast('Date block removed');
     },
     [showToast]
   );
@@ -648,10 +864,12 @@ export function useNupciaStore() {
       tableNumber: number;
     }) => {
       setState((prev) => {
+        const nextGuide = addGuideStep(prev.guide, 'event_hub');
         if (guest.id) {
           return {
             ...prev,
-            guests: prev.guests.map((g) => (g.id === guest.id ? { ...g, ...guest } : g))
+            guests: prev.guests.map((g) => (g.id === guest.id ? { ...g, ...guest } : g)),
+            guide: nextGuide
           };
         }
         const created: Guest = {
@@ -661,9 +879,9 @@ export function useNupciaStore() {
           fullName: guest.fullName.trim() || guest.householdName.trim() || 'Guest',
           inviteToken: `NUP-${Math.random().toString(36).slice(2, 8).toUpperCase()}`
         };
-        return { ...prev, guests: [...prev.guests, created] };
+        return { ...prev, guests: [...prev.guests, created], guide: nextGuide };
       });
-      showToast('Guest saved');
+      showToast(guest.id ? 'Guest updated' : 'Household added');
     },
     [showToast]
   );
@@ -696,9 +914,10 @@ export function useNupciaStore() {
             thankYouSent: false
           },
           ...prev.registryItems
-        ]
+        ],
+        guide: addGuideStep(prev.guide, 'event_hub')
       }));
-      showToast('Added to your wedding registry');
+      showToast('Added to Registry');
     },
     [showToast]
   );
@@ -717,21 +936,27 @@ export function useNupciaStore() {
                 lastContributorName: safeName
               }
             : i
-        )
+        ),
+        guide: addGuideStep(prev.guide, 'event_hub')
       }));
-      showToast(`Contribution recorded from ${safeName}`);
+      showToast(`Gift logged from ${safeName}`);
     },
     [showToast]
   );
 
-  const toggleThankYou = useCallback((itemId: string, thankYouSent: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      registryItems: prev.registryItems.map((i) =>
-        i.id === itemId ? { ...i, thankYouSent } : i
-      )
-    }));
-  }, []);
+  const toggleThankYou = useCallback(
+    (itemId: string, thankYouSent: boolean) => {
+      setState((prev) => ({
+        ...prev,
+        registryItems: prev.registryItems.map((i) =>
+          i.id === itemId ? { ...i, thankYouSent } : i
+        ),
+        guide: addGuideStep(prev.guide, 'event_hub')
+      }));
+      showToast(thankYouSent ? 'Marked as thanked' : 'Thank-you unmarked');
+    },
+    [showToast]
+  );
 
   const saveStationery = useCallback(
     (design: StationeryDesign) => {
@@ -741,14 +966,11 @@ export function useNupciaStore() {
           ...prev,
           stationeryDesigns: exists
             ? prev.stationeryDesigns.map((d) => (d.id === design.id ? design : d))
-            : [design, ...prev.stationeryDesigns]
+            : [design, ...prev.stationeryDesigns],
+          guide: addGuideStep(prev.guide, 'event_hub')
         };
       });
-      showToast(
-        design.proofApproved
-          ? 'Print proof approved and ready for press'
-          : 'Stationery draft saved'
-      );
+      showToast(design.proofApproved ? 'Print proof approved' : 'Stationery draft saved');
     },
     [showToast]
   );
@@ -771,10 +993,11 @@ export function useNupciaStore() {
             ...prev.wedding,
             ...params,
             slug: params.slug.trim() || 'our-wedding'
-          }
+          },
+          guide: addGuideStep(prev.guide, 'event_hub')
         };
       });
-      showToast('Wedding website updated');
+      showToast('Wedding website published');
     },
     [showToast]
   );
@@ -785,12 +1008,27 @@ export function useNupciaStore() {
     readinessReport,
     selectedCoupleTab,
     setSelectedCoupleTab,
+    mapCategoryFilter,
+    setMapCategoryFilter,
+    eventHubSubTab,
+    setEventHubSubTab,
+    eventHubShowSeating,
+    setEventHubShowSeating,
     highlightedVendorId,
     clearHighlightedVendor: () => setHighlightedVendorId(null),
     isAiThinking,
     toast,
     darkMode,
-    toggleDarkMode: () => setDarkMode((d) => !d),
+    toggleDarkMode,
+    resetVersion,
+    completeGuideStep,
+    startGuide,
+    dismissGuide,
+    reopenGuide,
+    goToGuideStep,
+    executeNextBestAction,
+    optimizeWithAi,
+    openCategoryOnMap,
     enterDemoMode,
     startFreshOnboarding,
     signOut,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Heart, Play, Store } from 'lucide-react';
 import { BudgetRebalancer } from '../domain/budgetRebalancer';
 import { DefaultWeddingCatalog } from '../domain/models';
@@ -44,11 +44,15 @@ export function OnboardingScreen({
     DefaultWeddingCatalog.CEREMONY_TYPES[0]
   );
   const [visionExpectations, setVisionExpectations] = useState(
-    'A luminous mountain-view garden celebration with seasonal dining and timeless editorial photography.'
+    'Mountain-view garden celebration with seasonal dining and editorial photography.'
   );
   const [priorityOrder, setPriorityOrder] = useState<string[]>([
     ...DefaultWeddingCatalog.CATEGORIES
   ]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [step]);
 
   const parsedBudget = Math.min(50000000, Math.max(1000, Number(budgetText) || 35000));
   const previewAllocations = useMemo(
@@ -80,17 +84,17 @@ export function OnboardingScreen({
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '24px 16px 40px' }}>
-      <div style={{ maxWidth: 680, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 18 }}>
+      <div style={{ maxWidth: 640, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <span style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--primary)' }}>
+          <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--primary)' }}>
             Step {step + 1} of 3
           </span>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-tonal btn-sm" onClick={onLoadQuickDemo}>
-              <Play size={14} /> Instant Demo
+              <Play size={13} /> Instant Demo
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={onSwitchToVendor}>
-              <Store size={15} /> I&apos;m a Vendor
+              <Store size={14} /> Vendor Portal
             </button>
           </div>
         </div>
@@ -99,16 +103,15 @@ export function OnboardingScreen({
           <div className="progress-fill" style={{ width: `${((step + 1) / 3) * 100}%` }} />
         </div>
 
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {step === 0 && (
             <>
               <div>
-                <h2 className="font-serif" style={{ fontSize: 30, fontWeight: 700 }}>
-                  Let&apos;s start with your story
+                <h2 className="font-serif" style={{ fontSize: 28, fontWeight: 700 }}>
+                  Wedding basics
                 </h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 4 }}>
-                  These details calibrate your smart wedding budget, Utah County vendor map, and
-                  wedding website.
+                <p style={{ color: 'var(--text-muted)', fontSize: 13.5, marginTop: 2 }}>
+                  Sets your budget targets, Utah County map center, and website slug.
                 </p>
               </div>
 
@@ -147,7 +150,7 @@ export function OnboardingScreen({
               </div>
 
               <div className="field">
-                <label>Estimated total budget (USD)</label>
+                <label>Total budget (USD)</label>
                 <input
                   className="input"
                   type="number"
@@ -159,8 +162,8 @@ export function OnboardingScreen({
               </div>
 
               <div className="field">
-                <label>Utah County wedding location</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                <label>Utah County location</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                   {DefaultWeddingCatalog.CITIES.map((city) => (
                     <button
                       key={city.name}
@@ -179,18 +182,17 @@ export function OnboardingScreen({
           {step === 1 && (
             <>
               <div>
-                <h2 className="font-serif" style={{ fontSize: 30, fontWeight: 700 }}>
-                  Aesthetic vision &amp; expectations
+                <h2 className="font-serif" style={{ fontSize: 28, fontWeight: 700 }}>
+                  Style &amp; palette
                 </h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 4 }}>
-                  We tailor your stationery suite, wedding website, and vendor affinity scores to
-                  match your style.
+                <p style={{ color: 'var(--text-muted)', fontSize: 13.5, marginTop: 2 }}>
+                  Matches your stationery suite, website theme, and vendor affinity scores.
                 </p>
               </div>
 
               <div className="field">
-                <label>Wedding styles you love (up to 4)</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                <label>Styles (up to 4)</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                   {DefaultWeddingCatalog.STYLE_TAGS.map((tag) => {
                     const active = selectedStyles.includes(tag);
                     return (
@@ -200,7 +202,7 @@ export function OnboardingScreen({
                         className={`chip ${active ? 'selected' : ''}`}
                         onClick={() => toggleStyle(tag)}
                       >
-                        {active && <Check size={14} />}
+                        {active && <Check size={13} />}
                         {tag}
                       </button>
                     );
@@ -210,7 +212,7 @@ export function OnboardingScreen({
 
               <div className="field">
                 <label>Color palette</label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+                <div className="grid-2" style={{ gap: 8, marginTop: 2 }}>
                   {Object.entries(DefaultWeddingCatalog.COLOR_PALETTES).map(([name, hexes]) => {
                     const active = selectedPaletteName === name;
                     return (
@@ -222,21 +224,22 @@ export function OnboardingScreen({
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          padding: '12px 16px',
-                          borderRadius: 14,
+                          padding: '10px 12px',
+                          borderRadius: 12,
                           border: active ? '2px solid var(--primary)' : '1px solid var(--outline-variant)',
                           background: active ? 'var(--primary-container)' : 'var(--surface)',
-                          cursor: 'pointer'
+                          cursor: 'pointer',
+                          gap: 8
                         }}
                       >
-                        <span style={{ fontWeight: 600, fontSize: 14 }}>{name}</span>
-                        <div style={{ display: 'flex', gap: 6 }}>
+                        <span style={{ fontWeight: 600, fontSize: 13 }}>{name}</span>
+                        <div style={{ display: 'flex', gap: 4 }}>
                           {hexes.map((hex) => (
                             <span
                               key={hex}
                               style={{
-                                width: 22,
-                                height: 22,
+                                width: 16,
+                                height: 16,
                                 borderRadius: '50%',
                                 background: hex,
                                 border: '1px solid var(--outline)'
@@ -252,7 +255,7 @@ export function OnboardingScreen({
 
               <div className="field">
                 <label>Ceremony setting</label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
                   {DefaultWeddingCatalog.CEREMONY_TYPES.map((ct) => (
                     <button
                       key={ct}
@@ -267,7 +270,7 @@ export function OnboardingScreen({
               </div>
 
               <div className="field">
-                <label>What do you dream of remembering most?</label>
+                <label>Vision note (optional)</label>
                 <textarea
                   className="textarea"
                   value={visionExpectations}
@@ -280,12 +283,11 @@ export function OnboardingScreen({
           {step === 2 && (
             <>
               <div>
-                <h2 className="font-serif" style={{ fontSize: 30, fontWeight: 700 }}>
-                  Priority Ranking
+                <h2 className="font-serif" style={{ fontSize: 28, fontWeight: 700 }}>
+                  Priority ranking
                 </h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: 14, marginTop: 4 }}>
-                  Rank categories from highest to lowest importance. Our engine recalculates your
-                  allocations in real time without exceeding{' '}
+                <p style={{ color: 'var(--text-muted)', fontSize: 13.5, marginTop: 2 }}>
+                  Order matters most to least. Allocations stay within{' '}
                   <strong>{BudgetRebalancer.formatCurrency(parsedBudget)}</strong>.
                 </p>
               </div>
@@ -294,78 +296,66 @@ export function OnboardingScreen({
                 style={{
                   background: 'var(--tertiary-container)',
                   color: 'var(--on-tertiary-container)',
-                  padding: '14px 16px',
-                  borderRadius: 16,
+                  padding: '10px 14px',
+                  borderRadius: 12,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 12
+                  gap: 10
                 }}
               >
-                <Heart size={20} color="var(--primary)" />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>
-                    Matched suite: {matchedSuite.name}
-                  </div>
-                  <div style={{ fontSize: 12.5, opacity: 0.85 }}>{matchedSuite.subtitle}</div>
+                <Heart size={17} color="var(--primary)" />
+                <div style={{ fontSize: 13 }}>
+                  <strong>Matched suite:</strong> {matchedSuite.name} — {matchedSuite.subtitle}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="list-surface">
                 {priorityOrder.map((cat, idx) => {
                   const amount =
                     previewAllocations.find((a) => a.category === cat)?.allocatedAmount ?? 0;
                   return (
                     <div
                       key={cat}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '10px 14px',
-                        borderRadius: 14,
-                        border: '1px solid var(--outline-variant)',
-                        background: 'var(--bg)'
-                      }}
+                      className="list-row"
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px' }}
                     >
                       <span
                         style={{
-                          width: 30,
-                          height: 30,
+                          width: 26,
+                          height: 26,
                           borderRadius: '50%',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: 700,
-                          fontSize: 13,
+                          fontSize: 12,
                           background: idx < 2 ? 'var(--primary)' : 'var(--surface-variant)',
                           color: idx < 2 ? 'var(--on-primary)' : 'var(--text-muted)'
                         }}
                       >
                         {idx + 1}
                       </span>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: 14 }}>{cat}</div>
-                        <div style={{ fontSize: 12.5, color: 'var(--primary)', fontWeight: 600 }}>
-                          Suggested: {BudgetRebalancer.formatCurrency(amount)}
-                        </div>
-                      </div>
+                      <div style={{ flex: 1, fontWeight: 600, fontSize: 13.5 }}>{cat}</div>
+                      <span style={{ fontSize: 13, color: 'var(--primary)', fontWeight: 700 }}>
+                        {BudgetRebalancer.formatCurrency(amount)}
+                      </span>
                       <button
                         type="button"
-                        className="icon-btn"
+                        className="icon-btn icon-btn-sm"
                         disabled={idx === 0}
                         onClick={() => movePriority(idx, -1)}
                         aria-label="Move up"
                       >
-                        <ArrowUp size={17} />
+                        <ArrowUp size={15} />
                       </button>
                       <button
                         type="button"
-                        className="icon-btn"
+                        className="icon-btn icon-btn-sm"
                         disabled={idx === priorityOrder.length - 1}
                         onClick={() => movePriority(idx, 1)}
                         aria-label="Move down"
                       >
-                        <ArrowDown size={17} />
+                        <ArrowDown size={15} />
                       </button>
                     </div>
                   );
@@ -375,21 +365,21 @@ export function OnboardingScreen({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 10 }}>
           {step > 0 && (
             <button
               type="button"
               className="btn btn-outline"
-              style={{ flex: 1, height: 50 }}
+              style={{ flex: 1, height: 46 }}
               onClick={() => setStep((s) => s - 1)}
             >
-              <ArrowLeft size={17} /> Back
+              <ArrowLeft size={16} /> Back
             </button>
           )}
           <button
             type="button"
             className="btn btn-primary"
-            style={{ flex: 1.4, height: 50 }}
+            style={{ flex: 1.4, height: 46 }}
             onClick={() => {
               if (step < 2) {
                 setStep((s) => s + 1);
@@ -419,11 +409,11 @@ export function OnboardingScreen({
           >
             {step < 2 ? (
               <>
-                Continue <ArrowRight size={17} />
+                Continue <ArrowRight size={16} />
               </>
             ) : (
               <>
-                Create My Wedding Plan <Check size={17} />
+                Create Wedding Plan <Check size={16} />
               </>
             )}
           </button>

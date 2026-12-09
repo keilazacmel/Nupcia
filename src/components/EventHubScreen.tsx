@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  Copy,
+  Edit3,
   Gift,
   Globe,
   Mail,
@@ -27,6 +29,10 @@ interface EventHubScreenProps {
   guests: Guest[];
   registryItems: RegistryItem[];
   stationeryDesigns: StationeryDesign[];
+  activeSubTab: number;
+  onChangeSubTab: (tab: number) => void;
+  showSeating: boolean;
+  onToggleSeating: (show: boolean) => void;
   onSaveGuest: (guest: {
     id?: string;
     householdName: string;
@@ -58,35 +64,55 @@ interface EventHubScreenProps {
 }
 
 export function EventHubScreen(props: EventHubScreenProps) {
-  const [subTab, setSubTab] = useState(0);
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [props.activeSubTab]);
 
   return (
     <div>
       <div className="subtabs">
-        <button type="button" className={`subtab ${subTab === 0 ? 'active' : ''}`} onClick={() => setSubTab(0)}>
-          <Users size={16} /> Guests &amp; Seating
+        <button
+          type="button"
+          className={`subtab ${props.activeSubTab === 0 ? 'active' : ''}`}
+          onClick={() => props.onChangeSubTab(0)}
+        >
+          <Users size={15} /> Guests &amp; Seating
         </button>
-        <button type="button" className={`subtab ${subTab === 1 ? 'active' : ''}`} onClick={() => setSubTab(1)}>
-          <Gift size={16} /> Registry &amp; Funds
+        <button
+          type="button"
+          className={`subtab ${props.activeSubTab === 1 ? 'active' : ''}`}
+          onClick={() => props.onChangeSubTab(1)}
+        >
+          <Gift size={15} /> Registry &amp; Funds
         </button>
-        <button type="button" className={`subtab ${subTab === 2 ? 'active' : ''}`} onClick={() => setSubTab(2)}>
-          <Mail size={16} /> Stationery Studio
+        <button
+          type="button"
+          className={`subtab ${props.activeSubTab === 2 ? 'active' : ''}`}
+          onClick={() => props.onChangeSubTab(2)}
+        >
+          <Mail size={15} /> Stationery Studio
         </button>
-        <button type="button" className={`subtab ${subTab === 3 ? 'active' : ''}`} onClick={() => setSubTab(3)}>
-          <Globe size={16} /> Wedding Website
+        <button
+          type="button"
+          className={`subtab ${props.activeSubTab === 3 ? 'active' : ''}`}
+          onClick={() => props.onChangeSubTab(3)}
+        >
+          <Globe size={15} /> Wedding Website
         </button>
       </div>
 
-      {subTab === 0 && (
+      {props.activeSubTab === 0 && (
         <GuestsTab
           wedding={props.wedding}
           guests={props.guests}
+          showSeating={props.showSeating}
+          onToggleSeating={props.onToggleSeating}
           onSaveGuest={props.onSaveGuest}
           onDeleteGuest={props.onDeleteGuest}
           onCopyLink={props.onCopyLink}
         />
       )}
-      {subTab === 1 && (
+      {props.activeSubTab === 1 && (
         <RegistryTab
           items={props.registryItems}
           onAddItem={props.onAddRegistryItem}
@@ -94,7 +120,7 @@ export function EventHubScreen(props: EventHubScreenProps) {
           onToggleThankYou={props.onToggleThankYou}
         />
       )}
-      {subTab === 2 && (
+      {props.activeSubTab === 2 && (
         <StationeryTab
           wedding={props.wedding}
           guests={props.guests}
@@ -102,8 +128,12 @@ export function EventHubScreen(props: EventHubScreenProps) {
           onSaveDesign={props.onSaveStationery}
         />
       )}
-      {subTab === 3 && (
-        <WebsiteTab wedding={props.wedding} onSaveWebsite={props.onSaveWebsite} />
+      {props.activeSubTab === 3 && (
+        <WebsiteTab
+          wedding={props.wedding}
+          onSaveWebsite={props.onSaveWebsite}
+          onCopyLink={props.onCopyLink}
+        />
       )}
     </div>
   );
@@ -113,17 +143,20 @@ export function EventHubScreen(props: EventHubScreenProps) {
 function GuestsTab({
   wedding,
   guests,
+  showSeating,
+  onToggleSeating,
   onSaveGuest,
   onDeleteGuest,
   onCopyLink
 }: {
   wedding: Wedding | null;
   guests: Guest[];
+  showSeating: boolean;
+  onToggleSeating: (show: boolean) => void;
   onSaveGuest: EventHubScreenProps['onSaveGuest'];
   onDeleteGuest: (id: string) => void;
   onCopyLink: (msg: string) => void;
 }) {
-  const [showSeating, setShowSeating] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Guest | null>(null);
 
@@ -136,12 +169,12 @@ function GuestsTab({
   const [diet, setDiet] = useState('');
   const [email, setEmail] = useState('');
 
-  const openEditor = (guest?: Guest) => {
+  const openEditor = (guest?: Guest, defaultTable?: number) => {
     setEditing(guest ?? null);
     setHousehold(guest?.householdName ?? '');
     setFullName(guest?.fullName ?? '');
     setPartySize(String(guest?.partySize ?? 2));
-    setTableNum(String(guest?.tableNumber ?? 1));
+    setTableNum(String(guest?.tableNumber ?? defaultTable ?? 1));
     setAddress(guest?.postalAddress ?? '');
     setMeal(guest?.mealChoice ?? 'Main Course');
     setDiet(guest?.dietaryNotes ?? '');
@@ -157,140 +190,198 @@ function GuestsTab({
     .reduce((acc, g) => acc + g.partySize, 0);
   const withAddress = guests.filter((g) => g.postalAddress.trim()).length;
 
+  const tableNumbers = Array.from(
+    new Set([0, 1, 2, 3, ...guests.map((g) => g.tableNumber).filter((t) => t > 0)])
+  ).sort((a, b) => a - b);
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="grid-3">
-        <div className="card" style={{ textAlign: 'center', background: 'var(--secondary-container)', color: 'var(--on-secondary-container)' }}>
-          <div style={{ fontSize: 28, fontWeight: 700 }}>{confirmedTotal}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 600 }}>Confirmed Seats</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Slim KPI Strip */}
+      <div className="stat-strip">
+        <div className="stat-tile">
+          <span className="stat-tile-label">Confirmed seats</span>
+          <span className="stat-tile-value" style={{ color: 'var(--secondary)' }}>
+            {confirmedTotal}
+          </span>
         </div>
-        <div className="card" style={{ textAlign: 'center', background: 'var(--tertiary-container)', color: 'var(--on-tertiary-container)' }}>
-          <div style={{ fontSize: 28, fontWeight: 700 }}>{pendingTotal}</div>
-          <div style={{ fontSize: 12.5, fontWeight: 600 }}>Pending Seats</div>
+        <div className="stat-tile">
+          <span className="stat-tile-label">Pending seats</span>
+          <span className="stat-tile-value" style={{ color: 'var(--tertiary)' }}>
+            {pendingTotal}
+          </span>
         </div>
-        <div className="card" style={{ textAlign: 'center', background: 'var(--primary-container)', color: 'var(--on-primary-container)' }}>
-          <div style={{ fontSize: 28, fontWeight: 700 }}>
+        <div className="stat-tile">
+          <span className="stat-tile-label">Addresses</span>
+          <span className="stat-tile-value">
             {withAddress}/{guests.length}
-          </div>
-          <div style={{ fontSize: 12.5, fontWeight: 600 }}>Mailing Addresses</div>
+          </span>
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <button type="button" className="btn btn-primary" onClick={() => openEditor()}>
-          <Plus size={16} /> Add household
-        </button>
-        <button type="button" className="btn btn-tonal" onClick={() => setShowSeating((s) => !s)}>
-          {showSeating ? 'View RSVP List' : 'Seating Chart'}
+      {/* Controls Bar */}
+      <div className="section-header">
+        <div className="segmented">
+          <button
+            type="button"
+            className={`segmented-btn ${!showSeating ? 'active' : ''}`}
+            onClick={() => onToggleSeating(false)}
+          >
+            RSVP List
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${showSeating ? 'active' : ''}`}
+            onClick={() => onToggleSeating(true)}
+          >
+            Seating Chart
+          </button>
+        </div>
+
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => openEditor()}>
+          <Plus size={15} /> Add household
         </button>
       </div>
 
       {showSeating ? (
         <div className="grid-2">
-          {[0, 1, 2, 3, 4].map((tNum) => {
+          {tableNumbers.map((tNum) => {
             const seated = guests.filter((g) => g.rsvpStatus !== 'DECLINED' && g.tableNumber === tNum);
             const seatCount = seated.reduce((a, g) => a + g.partySize, 0);
             if (tNum > 2 && seated.length === 0) return null;
             return (
-              <div key={tNum} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div key={tNum} className="card-compact" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ color: 'var(--primary)' }}>
-                    {tNum === 0 ? 'Unassigned Table' : `Table #${tNum}`}
+                  <strong style={{ color: 'var(--primary)', fontSize: 14.5 }}>
+                    {tNum === 0 ? 'Unassigned' : `Table #${tNum}`}
                   </strong>
-                  <span
-                    className={`badge ${seatCount > 8 && tNum > 0 ? 'badge-error' : 'badge-secondary'}`}
-                  >
-                    {tNum === 0 ? `${seatCount} guests` : `${seatCount} / 8 seats`}
-                  </span>
-                </div>
-                {seated.length === 0 ? (
-                  <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No guests assigned here.</p>
-                ) : (
-                  seated.map((g) => (
-                    <div
-                      key={g.id}
-                      onClick={() => openEditor(g)}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: 13,
-                        padding: '6px 8px',
-                        borderRadius: 10,
-                        background: 'var(--bg)',
-                        cursor: 'pointer'
-                      }}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span
+                      className={`badge ${seatCount > 8 && tNum > 0 ? 'badge-error' : 'badge-secondary'}`}
                     >
-                      <span>
-                        {g.fullName} ({g.partySize}) • {g.mealChoice}
-                      </span>
-                      {g.dietaryNotes && (
-                        <span style={{ color: 'var(--tertiary)', fontWeight: 600 }}>
-                          {g.dietaryNotes}
+                      {tNum === 0 ? `${seatCount} seats` : `${seatCount} / 8`}
+                    </span>
+                    {tNum > 0 && (
+                      <button
+                        type="button"
+                        className="icon-btn icon-btn-sm"
+                        title={`Add household to Table #${tNum}`}
+                        onClick={() => openEditor(undefined, tNum)}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {seated.length === 0 ? (
+                  <p style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>No guests assigned yet.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {seated.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => openEditor(g)}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          fontSize: 12.5,
+                          padding: '7px 10px',
+                          borderRadius: 10,
+                          border: 'none',
+                          background: 'var(--bg)',
+                          cursor: 'pointer',
+                          textAlign: 'left'
+                        }}
+                      >
+                        <span>
+                          <strong>{g.fullName}</strong> ({g.partySize}) · {g.mealChoice}
                         </span>
-                      )}
-                    </div>
-                  ))
+                        {g.dietaryNotes && (
+                          <span className="badge badge-tertiary">{g.dietaryNotes}</span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             );
           })}
         </div>
+      ) : guests.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+          <p style={{ fontSize: 13.5, color: 'var(--text-muted)', marginBottom: 12 }}>
+            No households added yet.
+          </p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => openEditor()}>
+            <Plus size={15} /> Add first household
+          </button>
+        </div>
       ) : (
-        <div className="grid-2">
+        <div className="list-surface">
           {guests.map((guest) => (
-            <div key={guest.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                <div style={{ cursor: 'pointer' }} onClick={() => openEditor(guest)}>
-                  <div style={{ fontWeight: 700, fontSize: 15 }}>
-                    {guest.householdName} — {guest.fullName}
+            <div key={guest.id} className="list-row">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ cursor: 'pointer', minWidth: 180, flex: 1 }} onClick={() => openEditor(guest)}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    {guest.householdName}{' '}
+                    <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {guest.fullName}</span>
                   </div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                    {guest.partySize} seats • Table {guest.tableNumber > 0 ? `#${guest.tableNumber}` : 'Unassigned'} •{' '}
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    {guest.partySize} seats · {guest.tableNumber > 0 ? `Table #${guest.tableNumber}` : 'Unassigned'} ·{' '}
                     {guest.mealChoice}
+                    {guest.dietaryNotes ? ` · ${guest.dietaryNotes}` : ''}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: 2 }}>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Copy RSVP link"
-                    onClick={() => {
-                      const link = `https://nupcia-amber.vercel.app/${wedding?.slug ?? 'our-wedding'}/rsvp?token=${guest.inviteToken}`;
-                      navigator.clipboard?.writeText(link).catch(() => {});
-                      onCopyLink(`RSVP link copied for ${guest.fullName}`);
-                    }}
-                  >
-                    <Share2 size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    title="Delete guest"
-                    onClick={() => onDeleteGuest(guest.id)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
 
-              {guest.postalAddress && (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Address: {guest.postalAddress}
-                </div>
-              )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="segmented" style={{ padding: 2 }}>
+                    {(['CONFIRMED', 'PENDING', 'DECLINED'] as RsvpStatus[]).map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        className={`segmented-btn ${guest.rsvpStatus === st ? 'active' : ''}`}
+                        style={{ padding: '4px 9px', fontSize: 11.5 }}
+                        onClick={() => onSaveGuest({ ...guest, rsvpStatus: st })}
+                      >
+                        {st === 'CONFIRMED' ? 'Confirmed' : st === 'PENDING' ? 'Pending' : 'Declined'}
+                      </button>
+                    ))}
+                  </div>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {(['CONFIRMED', 'PENDING', 'DECLINED'] as RsvpStatus[]).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={`chip ${guest.rsvpStatus === st ? 'selected' : ''}`}
-                    style={{ fontSize: 11.5, padding: '5px 11px' }}
-                    onClick={() => onSaveGuest({ ...guest, rsvpStatus: st })}
-                  >
-                    {st === 'CONFIRMED' ? 'Confirmed' : st === 'PENDING' ? 'Pending' : 'Declined'}
-                  </button>
-                ))}
+                  <div className="row-hover-actions">
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      title="Edit guest"
+                      onClick={() => openEditor(guest)}
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      title="Copy RSVP link"
+                      onClick={() => {
+                        const link = `https://nupcia-amber.vercel.app/${wedding?.slug ?? 'our-wedding'}/rsvp?token=${guest.inviteToken}`;
+                        navigator.clipboard?.writeText(link).catch(() => {});
+                        onCopyLink(`RSVP link copied for ${guest.fullName}`);
+                      }}
+                    >
+                      <Share2 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      title="Delete guest"
+                      onClick={() => onDeleteGuest(guest.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           ))}
@@ -301,15 +392,17 @@ function GuestsTab({
         <div className="modal-backdrop" onClick={() => setEditorOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-serif" style={{ fontSize: 24, fontWeight: 700 }}>
-              {editing ? 'Edit Guest' : 'New Household / Guest'}
+              {editing ? 'Edit Household' : 'New Household'}
             </h3>
-            <div className="field">
-              <label>Family / Household</label>
-              <input className="input" value={household} onChange={(e) => setHousehold(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Primary Guest Name</label>
-              <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+            <div className="grid-2">
+              <div className="field">
+                <label>Household</label>
+                <input className="input" value={household} onChange={(e) => setHousehold(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Primary guest</label>
+                <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+              </div>
             </div>
             <div className="grid-2">
               <div className="field">
@@ -317,35 +410,35 @@ function GuestsTab({
                 <input className="input" type="number" min={1} max={20} value={partySize} onChange={(e) => setPartySize(e.target.value)} />
               </div>
               <div className="field">
-                <label>Table #</label>
+                <label>Table # (0 = unassigned)</label>
                 <input className="input" type="number" min={0} max={100} value={tableNum} onChange={(e) => setTableNum(e.target.value)} />
               </div>
             </div>
-            <div className="field">
-              <label>Mailing Address (for envelopes)</label>
-              <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
-            </div>
             <div className="grid-2">
               <div className="field">
-                <label>Meal Choice</label>
+                <label>Meal</label>
                 <input className="input" value={meal} onChange={(e) => setMeal(e.target.value)} />
               </div>
               <div className="field">
-                <label>Dietary Notes</label>
+                <label>Dietary notes</label>
                 <input className="input" value={diet} onChange={(e) => setDiet(e.target.value)} />
               </div>
+            </div>
+            <div className="field">
+              <label>Mailing address</label>
+              <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
             <div className="field">
               <label>Email</label>
               <input className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn btn-ghost" onClick={() => setEditorOpen(false)}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditorOpen(false)}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 onClick={() => {
                   onSaveGuest({
                     id: editing?.id,
@@ -355,7 +448,7 @@ function GuestsTab({
                     email,
                     phone: editing?.phone ?? '',
                     postalAddress: address,
-                    rsvpStatus: editing?.rsvpStatus ?? 'PENDING',
+                    rsvpStatus: editing?.rsvpStatus ?? 'CONFIRMED',
                     mealChoice: meal,
                     dietaryNotes: diet,
                     tableNumber: Math.max(0, Number(tableNum) || 0)
@@ -373,7 +466,7 @@ function GuestsTab({
   );
 }
 
-/* --- Sub-tab 2: Registry & Cash Funds --- */
+/* --- Sub-tab 2: Registry & Funds --- */
 function RegistryTab({
   items,
   onAddItem,
@@ -399,9 +492,9 @@ function RegistryTab({
   const totalTarget = items.reduce((a, i) => a + i.targetAmount, 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div
-        className="card"
+        className="card-compact"
         style={{
           background: 'var(--tertiary-container)',
           color: 'var(--on-tertiary-container)',
@@ -413,14 +506,13 @@ function RegistryTab({
         }}
       >
         <div>
-          <div style={{ fontSize: 12.5, fontWeight: 700 }}>Registry &amp; Cash Funds Raised</div>
-          <div className="font-serif" style={{ fontSize: 36, fontWeight: 700, color: 'var(--primary)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>Raised toward {BudgetRebalancer.formatCurrency(totalTarget)}</div>
+          <div className="font-serif" style={{ fontSize: 32, fontWeight: 700, color: 'var(--primary)', lineHeight: 1.1 }}>
             {BudgetRebalancer.formatCurrency(totalCollected)}
           </div>
-          <div style={{ fontSize: 13 }}>Total goal: {BudgetRebalancer.formatCurrency(totalTarget)}</div>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
-          <Plus size={16} /> New fund
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowCreate(true)}>
+          <Plus size={15} /> New fund
         </button>
       </div>
 
@@ -428,35 +520,28 @@ function RegistryTab({
         {items.map((item) => {
           const pct = item.targetAmount > 0 ? Math.min(100, (item.collectedAmount / item.targetAmount) * 100) : 0;
           return (
-            <div key={item.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div key={item.id} className="card-compact" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 15.5 }}>{item.title}</div>
-                  <div style={{ fontSize: 12, color: 'var(--primary)', fontWeight: 600 }}>
-                    {item.itemType === 'CASH_FUND' ? 'Cash fund' : 'Physical gift'} •{' '}
-                    {item.contributorCount} gifts
+                  <div style={{ fontWeight: 700, fontSize: 14.5 }}>{item.title}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    {item.itemType === 'CASH_FUND' ? 'Cash fund' : 'Gift'} · {item.contributorCount} contributors
                   </div>
                 </div>
-                <strong style={{ fontSize: 13.5 }}>
+                <strong style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
                   {BudgetRebalancer.formatCurrency(item.collectedAmount)} /{' '}
                   {BudgetRebalancer.formatCurrency(item.targetAmount)}
                 </strong>
               </div>
-              {item.description && (
-                <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>{item.description}</p>
-              )}
+
               <div className="progress-track">
                 <div className="progress-fill" style={{ width: `${pct}%` }} />
               </div>
-              {item.lastContributorName && (
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Latest gift: {item.lastContributorName}
-                </div>
-              )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 2 }}>
                 <button
                   type="button"
-                  className="btn btn-tonal btn-sm"
+                  className="btn btn-tonal btn-xs"
                   onClick={() => {
                     setContribItem(item);
                     setGuestName('');
@@ -468,10 +553,10 @@ function RegistryTab({
                 <button
                   type="button"
                   className={`chip ${item.thankYouSent ? 'selected' : ''}`}
-                  style={{ fontSize: 12 }}
+                  style={{ fontSize: 11.5, padding: '4px 10px' }}
                   onClick={() => onToggleThankYou(item.id, !item.thankYouSent)}
                 >
-                  {item.thankYouSent ? 'Thanked ✓' : 'Send thank-you'}
+                  {item.thankYouSent ? 'Thanked ✓' : 'Mark thanked'}
                 </button>
               </div>
             </div>
@@ -483,7 +568,7 @@ function RegistryTab({
         <div className="modal-backdrop" onClick={() => setShowCreate(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-serif" style={{ fontSize: 24, fontWeight: 700 }}>
-              Add to Gift Registry
+              New Registry Item
             </h3>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className={`chip ${isCashFund ? 'selected' : ''}`} onClick={() => setIsCashFund(true)}>
@@ -498,20 +583,20 @@ function RegistryTab({
               <input className="input" placeholder="e.g. Honeymoon Fund" value={title} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="field">
-              <label>Description</label>
+              <label>Short note</label>
               <input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} />
             </div>
             <div className="field">
               <label>Goal (USD)</label>
               <input className="input" type="number" value={target} onChange={(e) => setTarget(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn btn-ghost" onClick={() => setShowCreate(false)}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowCreate(false)}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 onClick={() => {
                   onAddItem(isCashFund ? 'CASH_FUND' : 'PRODUCT', title, desc, Number(target) || 500);
                   setShowCreate(false);
@@ -530,7 +615,7 @@ function RegistryTab({
         <div className="modal-backdrop" onClick={() => setContribItem(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h3 className="font-serif" style={{ fontSize: 24, fontWeight: 700 }}>
-              Log Gift to {contribItem.title}
+              Log Gift · {contribItem.title}
             </h3>
             <div className="field">
               <label>Guest name</label>
@@ -540,13 +625,13 @@ function RegistryTab({
               <label>Amount (USD)</label>
               <input className="input" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button type="button" className="btn btn-ghost" onClick={() => setContribItem(null)}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setContribItem(null)}>
                 Cancel
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-primary btn-sm"
                 onClick={() => {
                   onAddContribution(contribItem.id, guestName, Number(amount) || 100);
                   setContribItem(null);
@@ -590,12 +675,13 @@ function StationeryTab({
   );
   const [bodyText, setBodyText] = useState(
     existing?.bodyText ||
-      'Together with our families, we joyfully invite you to celebrate our wedding in Utah County.'
+      'Together with our families, we joyfully invite you to celebrate our wedding.'
   );
   const [showBleed, setShowBleed] = useState(true);
   const [guestIdx, setGuestIdx] = useState(0);
 
   const previewGuest = guests.length > 0 ? guests[guestIdx % guests.length] : null;
+  const isApproved = Boolean(existing?.proofApproved);
 
   const save = (approved: boolean) => {
     onSaveDesign({
@@ -614,69 +700,73 @@ function StationeryTab({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {(
-          [
-            ['INVITATION', 'Invitation'],
-            ['SAVE_THE_DATE', 'Save the Date'],
-            ['MENU', 'Menu'],
-            ['ENVELOPE', 'Envelope']
-          ] as Array<[StationeryProductType, string]>
-        ).map(([code, label]) => (
-          <button
-            key={code}
-            type="button"
-            className={`chip ${productType === code ? 'selected' : ''}`}
-            onClick={() => setProductType(code)}
-          >
-            {label}
-          </button>
-        ))}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="section-header">
+        <div className="segmented">
+          {(
+            [
+              ['INVITATION', 'Invitation'],
+              ['SAVE_THE_DATE', 'Save the Date'],
+              ['MENU', 'Menu'],
+              ['ENVELOPE', 'Envelope']
+            ] as Array<[StationeryProductType, string]>
+          ).map(([code, label]) => (
+            <button
+              key={code}
+              type="button"
+              className={`segmented-btn ${productType === code ? 'active' : ''}`}
+              onClick={() => setProductType(code)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <span className={`badge ${isApproved ? 'badge-secondary' : 'badge-tertiary'}`}>
+          {isApproved ? 'Proof Approved ✓' : 'Draft'}
+        </span>
       </div>
 
       {/* Live Print Proof Preview */}
       <div
         style={{
           position: 'relative',
-          minHeight: 300,
-          borderRadius: 20,
+          minHeight: 260,
+          borderRadius: 18,
           background: suite.bgHex,
           border: '1px solid var(--outline)',
-          padding: 40,
+          padding: 34,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           textAlign: 'center',
-          boxShadow: 'var(--shadow-md)'
+          boxShadow: 'var(--shadow-sm)'
         }}
       >
-        {/* Ornamental Frame */}
         <div
           style={{
             position: 'absolute',
-            inset: 18,
+            inset: 16,
             border: `1.5px solid ${suite.accentHex}`,
-            opacity: 0.55,
+            opacity: 0.5,
             borderRadius: 10,
             pointerEvents: 'none'
           }}
         />
-        {/* Bleed Safe-Zone Guide */}
         {showBleed && (
           <div
             style={{
               position: 'absolute',
-              inset: 8,
-              border: '1.5px dashed rgba(211, 47, 47, 0.65)',
-              borderRadius: 14,
+              inset: 7,
+              border: '1.5px dashed rgba(211, 47, 47, 0.6)',
+              borderRadius: 13,
               pointerEvents: 'none'
             }}
           />
         )}
 
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.16em', color: suite.accentHex }}>
+        <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.16em', color: suite.accentHex }}>
           {productType === 'SAVE_THE_DATE'
             ? 'SAVE THE DATE'
             : productType === 'MENU'
@@ -687,48 +777,43 @@ function StationeryTab({
         </div>
         <h2
           className="font-serif"
-          style={{ fontSize: 36, fontWeight: 700, color: suite.accentHex, marginTop: 10 }}
+          style={{ fontSize: 34, fontWeight: 700, color: suite.accentHex, marginTop: 8 }}
         >
           {productType === 'ENVELOPE' && previewGuest ? previewGuest.householdName : headline}
         </h2>
-        <div style={{ fontSize: 14, fontWeight: 600, color: '#3E3436', marginTop: 6 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: '#3E3436', marginTop: 4 }}>
           {productType === 'ENVELOPE' && previewGuest ? previewGuest.fullName : subheadline}
         </div>
-        <p style={{ fontSize: 13.5, color: '#4F4345', maxWidth: 420, marginTop: 10, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 13, color: '#4F4345', maxWidth: 400, marginTop: 8, lineHeight: 1.5 }}>
           {productType === 'ENVELOPE' && previewGuest
-            ? previewGuest.postalAddress || 'Mailing address pending collection'
+            ? previewGuest.postalAddress || 'Mailing address pending'
             : bodyText}
         </p>
-        {previewGuest && productType !== 'ENVELOPE' && (
-          <div style={{ fontSize: 11.5, fontWeight: 600, color: suite.accentHex, marginTop: 14 }}>
-            Personalized for: {previewGuest.householdName} ({previewGuest.partySize} seats)
-          </div>
-        )}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+      <div className="section-header" style={{ fontSize: 12.5 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-muted)' }}>
           <input
             type="checkbox"
             checked={showBleed}
             onChange={(e) => setShowBleed(e.target.checked)}
-            style={{ width: 17, height: 17, accentColor: 'var(--primary)' }}
+            style={{ width: 15, height: 15, accentColor: 'var(--primary)' }}
           />
-          Show print bleed safe-zone guide (3mm)
+          Bleed guide (3mm)
         </label>
         {guests.length > 0 && (
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-ghost btn-xs"
             onClick={() => setGuestIdx((i) => i + 1)}
           >
-            Next household ({(guestIdx % guests.length) + 1}/{guests.length})
+            Preview guest: {previewGuest?.householdName} ({(guestIdx % guests.length) + 1}/{guests.length})
           </button>
         )}
       </div>
 
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div className="card-compact" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {DefaultWeddingCatalog.SUITES.map((s) => (
             <button
               key={s.id}
@@ -743,7 +828,7 @@ function StationeryTab({
 
         <div className="grid-2">
           <div className="field">
-            <label>Main headline</label>
+            <label>Headline</label>
             <input className="input" value={headline} onChange={(e) => setHeadline(e.target.value)} />
           </div>
           <div className="field">
@@ -752,16 +837,16 @@ function StationeryTab({
           </div>
         </div>
         <div className="field">
-          <label>Invitation message</label>
+          <label>Message</label>
           <textarea className="textarea" value={bodyText} onChange={(e) => setBodyText(e.target.value)} />
         </div>
 
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-outline" onClick={() => save(false)}>
-            Save Draft
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => save(false)}>
+            Save draft
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => save(true)}>
-            <Verified size={16} /> Approve Print Proof
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => save(true)}>
+            <Verified size={15} /> Approve proof
           </button>
         </div>
       </div>
@@ -772,10 +857,12 @@ function StationeryTab({
 /* --- Sub-tab 4: Wedding Website Builder --- */
 function WebsiteTab({
   wedding,
-  onSaveWebsite
+  onSaveWebsite,
+  onCopyLink
 }: {
   wedding: Wedding | null;
   onSaveWebsite: EventHubScreenProps['onSaveWebsite'];
+  onCopyLink: (msg: string) => void;
 }) {
   const [suiteId, setSuiteId] = useState(wedding?.selectedSuiteId ?? 'botanical_ivory');
   const [headline, setHeadline] = useState(wedding?.websiteHeadline ?? 'Emma & Liam');
@@ -788,40 +875,42 @@ function WebsiteTab({
   const suite =
     DefaultWeddingCatalog.SUITES.find((s) => s.id === suiteId) ?? DefaultWeddingCatalog.SUITES[0];
 
+  const liveUrl = `nupcia-amber.vercel.app/${slug || 'our-wedding'}`;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* Live Mini Preview */}
       <div
         style={{
           background: suite.bgHex,
           border: `1.5px solid ${suite.accentHex}`,
-          borderRadius: 22,
-          padding: 32,
+          borderRadius: 18,
+          padding: 26,
           textAlign: 'center',
           color: '#23191B'
         }}
       >
-        <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.12em', color: suite.accentHex }}>
-          nupcia-amber.vercel.app/{slug || 'our-wedding'} {protectedSite ? '🔒' : ''}
+        <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.1em', color: suite.accentHex }}>
+          {liveUrl} {protectedSite ? '🔒' : ''}
         </div>
-        <h2 className="font-serif" style={{ fontSize: 38, fontWeight: 700, color: suite.accentHex, marginTop: 8 }}>
+        <h2 className="font-serif" style={{ fontSize: 34, fontWeight: 700, color: suite.accentHex, marginTop: 6 }}>
           {headline}
         </h2>
-        <div style={{ fontSize: 14, fontWeight: 600, marginTop: 4 }}>
+        <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 4 }}>
           {wedding?.weddingDate ?? '2027-06-19'} • {venueName}
         </div>
-        <p style={{ maxWidth: 520, margin: '12px auto 0', fontSize: 14, lineHeight: 1.55, color: '#4F4345' }}>
+        <p style={{ maxWidth: 480, margin: '10px auto 0', fontSize: 13.5, lineHeight: 1.5, color: '#4F4345' }}>
           {story}
         </p>
         <div
           style={{
-            marginTop: 16,
+            marginTop: 14,
             display: 'inline-block',
-            padding: '8px 16px',
+            padding: '6px 14px',
             borderRadius: 999,
             background: suite.accentHex,
             color: '#FFFDF9',
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: 600
           }}
         >
@@ -829,9 +918,9 @@ function WebsiteTab({
         </div>
       </div>
 
-      {/* Editor */}
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      {/* Compact Editor */}
+      <div className="card-compact" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {DefaultWeddingCatalog.SUITES.map((s) => (
             <button
               key={s.id}
@@ -846,40 +935,42 @@ function WebsiteTab({
 
         <div className="grid-2">
           <div className="field">
-            <label>Website headline</label>
+            <label>Headline</label>
             <input className="input" value={headline} onChange={(e) => setHeadline(e.target.value)} />
           </div>
           <div className="field">
-            <label>Custom URL slug</label>
+            <label>URL slug</label>
             <input className="input" value={slug} onChange={(e) => setSlug(e.target.value)} />
           </div>
         </div>
-        <div className="field">
-          <label>Venue name</label>
-          <input className="input" value={venueName} onChange={(e) => setVenueName(e.target.value)} />
+        <div className="grid-2">
+          <div className="field">
+            <label>Venue</label>
+            <input className="input" value={venueName} onChange={(e) => setVenueName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Schedule</label>
+            <input className="input" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
+          </div>
         </div>
         <div className="field">
-          <label>Couple story</label>
+          <label>Story</label>
           <textarea className="textarea" value={story} onChange={(e) => setStory(e.target.value)} />
         </div>
-        <div className="field">
-          <label>Day-of schedule</label>
-          <input className="input" value={schedule} onChange={(e) => setSchedule(e.target.value)} />
-        </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}>
           <input
             type="checkbox"
             checked={protectedSite}
             onChange={(e) => setProtectedSite(e.target.checked)}
-            style={{ width: 17, height: 17, accentColor: 'var(--primary)' }}
+            style={{ width: 16, height: 16, accentColor: 'var(--primary)' }}
           />
-          Protect wedding website with guest passcode
+          Require guest passcode
         </label>
 
-        <div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-sm"
             onClick={() =>
               onSaveWebsite({
                 selectedSuiteId: suiteId,
@@ -892,7 +983,17 @@ function WebsiteTab({
               })
             }
           >
-            <CheckCircle2 size={16} /> Publish Wedding Website
+            <CheckCircle2 size={15} /> Publish website
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              navigator.clipboard?.writeText(`https://${liveUrl}`).catch(() => {});
+              onCopyLink('Website link copied');
+            }}
+          >
+            <Copy size={14} /> Copy link
           </button>
         </div>
       </div>

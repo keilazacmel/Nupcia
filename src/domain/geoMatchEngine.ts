@@ -28,6 +28,10 @@ export interface ReadinessReport {
   nextBestActionTitle: string;
   nextBestActionSubtitle: string;
   nextBestActionTab: number; // 0=Home, 1=AI, 2=Map, 3=Event
+  nextBestActionCategory?: string;
+  nextBestActionEventSubTab?: number; // 0=Guests, 1=Registry, 2=Stationery, 3=Website
+  nextBestActionShowSeating?: boolean;
+  nextBestActionAiPrompt: string;
 }
 
 const EARTH_RADIUS_KM = 6371.0;
@@ -143,31 +147,43 @@ export const GeoMatchEngine = {
     let title: string;
     let subtitle: string;
     let tab: number;
+    let actionCategory: string | undefined;
+    let eventSubTab: number | undefined;
+    let showSeating: boolean | undefined;
+    let aiPrompt: string;
 
     if (bookedTop < topPriorities.length) {
       const missing =
-        topPriorities.find((top) => !bookedCats.has(top.toLowerCase())) ?? 'your #1 priority';
+        topPriorities.find((top) => !bookedCats.has(top.toLowerCase())) ?? 'Venue';
       title = `Book your ${missing} vendor`;
-      subtitle =
-        'This is one of your top priorities. Explore Utah County matches on the map or ask the AI Concierge.';
+      subtitle = `Top priority still open. Browse local matches or rebalance ${missing} with AI.`;
       tab = 2;
+      actionCategory = missing;
+      aiPrompt = `Prioritize ${missing} in Utah County within my total budget and recommend top matches`;
     } else if (guests.length === 0) {
-      title = 'Add your first households & guests';
-      subtitle =
-        'Add guests to collect mailing addresses, track RSVPs, and unlock your Seating Chart.';
+      title = 'Add your first guests';
+      subtitle = 'Collect RSVPs, meal choices, and mailing addresses in Event Hub.';
       tab = 3;
+      eventSubTab = 0;
+      aiPrompt = 'Optimize my catering and venue budget for our estimated guest count';
     } else if (confirmedGuests > seatedGuests) {
-      title = `Assign tables for ${confirmedGuests - seatedGuests} confirmed guests`;
-      subtitle = 'Organize your reception seating chart and review dietary notes.';
+      title = `Seat ${confirmedGuests - seatedGuests} confirmed guests`;
+      subtitle = 'Assign reception tables and check dietary notes in Seating Chart.';
       tab = 3;
+      eventSubTab = 0;
+      showSeating = true;
+      aiPrompt = 'Review our remaining wedding budget and suggest ways to optimize catering and florals';
     } else if (!hasApprovedProof) {
-      title = 'Approve your wedding stationery proof';
-      subtitle = 'Customize your coordinated suite and verify print bleed safe zones.';
+      title = 'Approve your stationery proof';
+      subtitle = 'Review your invitation layout and print bleed zone in Stationery Studio.';
       tab = 3;
+      eventSubTab = 2;
+      aiPrompt = 'How can we optimize our stationery and coordination budget without overspending?';
     } else {
-      title = 'Fine-tune your final balance with AI Concierge';
-      subtitle = 'Your wedding plan is in great shape. Explore ways to optimize your remaining budget.';
+      title = 'Fine-tune your final budget';
+      subtitle = 'Plan is on track. Ask AI Concierge to optimize your remaining balance.';
       tab = 1;
+      aiPrompt = 'Rebalance our remaining wedding budget across our top priorities';
     }
 
     return {
@@ -178,7 +194,11 @@ export const GeoMatchEngine = {
       seatedGuestsCount: seatedGuests,
       nextBestActionTitle: title,
       nextBestActionSubtitle: subtitle,
-      nextBestActionTab: tab
+      nextBestActionTab: tab,
+      nextBestActionCategory: actionCategory,
+      nextBestActionEventSubTab: eventSubTab,
+      nextBestActionShowSeating: showSeating,
+      nextBestActionAiPrompt: aiPrompt
     };
   }
 };

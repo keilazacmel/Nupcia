@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import {
+  Compass,
   Home,
   LogOut,
   Map,
@@ -14,25 +16,38 @@ import { AuthScreen, NupciaCrest } from './components/AuthScreen';
 import { CoupleHomeScreen } from './components/CoupleHomeScreen';
 import { EventHubScreen } from './components/EventHubScreen';
 import { GeospatialMapScreen } from './components/GeospatialMapScreen';
+import { GuidedTourBanner } from './components/GuidedTourBanner';
 import { OnboardingScreen } from './components/OnboardingScreen';
 import { VendorPortalScreen } from './components/VendorPortalScreen';
 import { useNupciaStore } from './state/useNupciaStore';
 
 const COUPLE_TABS = [
-  { label: 'Home', icon: Home },
-  { label: 'AI Concierge', icon: Sparkles },
-  { label: 'Utah Map', icon: Map },
-  { label: 'Event Hub', icon: PartyPopper }
+  { label: 'Home', mobileLabel: 'Home', icon: Home },
+  { label: 'AI Concierge', mobileLabel: 'Concierge', icon: Sparkles },
+  { label: 'Utah Map', mobileLabel: 'Map', icon: Map },
+  { label: 'Event Hub', mobileLabel: 'Event Hub', icon: PartyPopper }
 ];
 
 export default function App() {
   const store = useNupciaStore();
 
-  // 1. Welcome / Auth Screen (with prominent Demo button)
+  // Scroll smoothly to top on route, workspace, or primary tab change
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [
+    store.profile?.workspaceMode,
+    store.profile?.onboardingDone,
+    Boolean(store.profile),
+    store.selectedCoupleTab
+  ]);
+
+  // 1. Welcome Screen
   if (!store.profile) {
     return (
       <>
         <AuthScreen
+          darkMode={store.darkMode}
+          onToggleDarkMode={store.toggleDarkMode}
           onEnterCoupleDemo={() => store.enterDemoMode('COUPLE')}
           onEnterVendorDemo={() => store.enterDemoMode('VENDOR')}
           onStartOnboarding={() => store.startFreshOnboarding()}
@@ -62,7 +77,7 @@ export default function App() {
       <div className="app-shell">
         <aside className="side-rail">
           <div className="rail-brand">
-            <NupciaCrest size={42} />
+            <NupciaCrest size={38} />
             <div>
               <div className="rail-brand-title">NUPCIA</div>
               <div className="rail-brand-sub">Vendor Portal</div>
@@ -70,19 +85,19 @@ export default function App() {
           </div>
 
           <button type="button" className="nav-item active">
-            <Store size={18} /> Vendor Studio
+            <Store size={17} /> Vendor Studio
           </button>
           <button
             type="button"
             className="nav-item"
             onClick={() => store.switchWorkspace('COUPLE')}
           >
-            <Home size={18} /> Switch to Couple Mode
+            <Home size={17} /> Couple Mode
           </button>
 
           <div className="rail-footer">
             <button type="button" className="nav-item" onClick={store.toggleDarkMode}>
-              {store.darkMode ? <Sun size={18} /> : <Moon size={18} />}
+              {store.darkMode ? <Sun size={17} /> : <Moon size={17} />}
               {store.darkMode ? 'Light Atelier' : 'Candlelit Dark'}
             </button>
             <button
@@ -90,24 +105,27 @@ export default function App() {
               className="nav-item"
               onClick={() => store.enterDemoMode('VENDOR')}
             >
-              <RotateCcw size={18} /> Reset Demo Data
+              <RotateCcw size={17} /> Reset Demo
             </button>
             <button type="button" className="nav-item" onClick={store.signOut}>
-              <LogOut size={18} /> Welcome Screen
+              <LogOut size={17} /> Welcome Screen
             </button>
           </div>
         </aside>
 
         <main className="main-stage">
-          {store.profile.isDemo && (
-            <DemoRibbon
-              mode="VENDOR"
-              onSwitchMode={() => store.switchWorkspace('COUPLE')}
-              onReset={() => store.enterDemoMode('VENDOR')}
-            />
-          )}
+          <TopRibbon
+            mode="VENDOR"
+            isDemo={store.profile.isDemo}
+            darkMode={store.darkMode}
+            onToggleDarkMode={store.toggleDarkMode}
+            onSwitchMode={() => store.switchWorkspace('COUPLE')}
+            onReset={() => store.enterDemoMode('VENDOR')}
+            onSignOut={store.signOut}
+          />
           <div className="content-container">
             <VendorPortalScreen
+              key={`vendor_${store.resetVersion}`}
               vendorProfile={store.myVendorProfile}
               catalogItems={store.myCatalogItems}
               requests={store.requests}
@@ -122,7 +140,6 @@ export default function App() {
               onAddManualBlock={store.addManualBlock}
               onDeleteCalendarBlock={store.deleteCalendarBlock}
               onSwitchToCouple={() => store.switchWorkspace('COUPLE')}
-              onSignOut={store.signOut}
             />
           </div>
         </main>
@@ -131,12 +148,12 @@ export default function App() {
     );
   }
 
-  // 4. Couple Portal Shell (Sidebar on Desktop, Bottom Bar on Mobile)
+  // 4. Couple Portal Shell
   return (
     <div className="app-shell">
       <aside className="side-rail">
         <div className="rail-brand">
-          <NupciaCrest size={42} />
+          <NupciaCrest size={38} />
           <div>
             <div className="rail-brand-title">NUPCIA</div>
             <div className="rail-brand-sub">Utah County Studio</div>
@@ -152,21 +169,33 @@ export default function App() {
               className={`nav-item ${store.selectedCoupleTab === idx ? 'active' : ''}`}
               onClick={() => store.setSelectedCoupleTab(idx)}
             >
-              <Icon size={18} /> {tab.label}
+              <Icon size={17} /> {tab.label}
             </button>
           );
         })}
 
         <div className="rail-footer">
+          {store.guide.dismissed && (
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                store.reopenGuide();
+                store.setSelectedCoupleTab(0);
+              }}
+            >
+              <Compass size={17} /> Quick Guide ({store.guide.completedSteps.length}/4)
+            </button>
+          )}
           <button
             type="button"
             className="nav-item"
             onClick={() => store.switchWorkspace('VENDOR')}
           >
-            <Store size={18} /> Vendor Portal
+            <Store size={17} /> Vendor Portal
           </button>
           <button type="button" className="nav-item" onClick={store.toggleDarkMode}>
-            {store.darkMode ? <Sun size={18} /> : <Moon size={18} />}
+            {store.darkMode ? <Sun size={17} /> : <Moon size={17} />}
             {store.darkMode ? 'Light Atelier' : 'Candlelit Dark'}
           </button>
           <button
@@ -174,40 +203,64 @@ export default function App() {
             className="nav-item"
             onClick={() => store.enterDemoMode('COUPLE')}
           >
-            <RotateCcw size={18} /> Reset Demo
+            <RotateCcw size={17} /> Reset Demo
           </button>
           <button type="button" className="nav-item" onClick={store.signOut}>
-            <LogOut size={18} /> Welcome Screen
+            <LogOut size={17} /> Welcome Screen
           </button>
         </div>
       </aside>
 
       <main className="main-stage">
-        {store.profile.isDemo && (
-          <DemoRibbon
-            mode="COUPLE"
-            onSwitchMode={() => store.switchWorkspace('VENDOR')}
-            onReset={() => store.enterDemoMode('COUPLE')}
-          />
-        )}
+        <TopRibbon
+          mode="COUPLE"
+          isDemo={store.profile.isDemo}
+          coupleLabel={
+            store.wedding
+              ? `${store.wedding.brideName} & ${store.wedding.partnerName} (${store.wedding.city})`
+              : 'Emma & Liam (Provo, UT)'
+          }
+          darkMode={store.darkMode}
+          onToggleDarkMode={store.toggleDarkMode}
+          onSwitchMode={() => store.switchWorkspace('VENDOR')}
+          onReset={() => store.enterDemoMode('COUPLE')}
+          onSignOut={store.signOut}
+        />
 
         <div className="content-container">
+          {store.selectedCoupleTab !== 0 && (
+            <GuidedTourBanner
+              guide={store.guide}
+              activeTab={store.selectedCoupleTab}
+              onStart={store.startGuide}
+              onDismiss={store.dismissGuide}
+              onGoToStep={store.goToGuideStep}
+              onCompleteStep={store.completeGuideStep}
+            />
+          )}
+
           {store.selectedCoupleTab === 0 && (
             <CoupleHomeScreen
               wedding={store.wedding}
               allocations={store.allocations}
               requests={store.requests}
               readiness={store.readinessReport}
-              onNavigateTab={store.setSelectedCoupleTab}
+              guide={store.guide}
+              onStartGuide={store.startGuide}
+              onDismissGuide={store.dismissGuide}
+              onGoToGuideStep={store.goToGuideStep}
+              onCompleteGuideStep={store.completeGuideStep}
+              onExecuteNextBestAction={store.executeNextBestAction}
+              onOptimizeWithAi={store.optimizeWithAi}
+              onOpenCategoryOnMap={store.openCategoryOnMap}
               onUpdateAllocation={store.updateAllocation}
               onRequestAction={store.transitionRequestStatus}
-              onSwitchToVendor={() => store.switchWorkspace('VENDOR')}
-              onSignOut={store.signOut}
             />
           )}
           {store.selectedCoupleTab === 1 && (
             <AiBudgetChatScreen
               turns={store.chatTurns}
+              requests={store.requests}
               isThinking={store.isAiThinking}
               onSendPrompt={store.sendAiPrompt}
               onApplyProposal={store.applyProposalFromChat}
@@ -219,19 +272,28 @@ export default function App() {
             <GeospatialMapScreen
               wedding={store.wedding}
               scoredVendors={store.scoredVendors}
+              requests={store.requests}
+              selectedCategory={store.mapCategoryFilter}
+              onSelectCategory={store.setMapCategoryFilter}
               highlightedVendorId={store.highlightedVendorId}
               onClearHighlight={store.clearHighlightedVendor}
               onSendInquiry={store.sendInquiryToVendor}
               onLoadDemoVendors={store.loadDemoVendors}
               onSwitchToVendorPortal={() => store.switchWorkspace('VENDOR')}
+              onExploreInteraction={() => store.completeGuideStep('map')}
             />
           )}
           {store.selectedCoupleTab === 3 && (
             <EventHubScreen
+              key={`event_${store.resetVersion}`}
               wedding={store.wedding}
               guests={store.guests}
               registryItems={store.registryItems}
               stationeryDesigns={store.stationeryDesigns}
+              activeSubTab={store.eventHubSubTab}
+              onChangeSubTab={store.setEventHubSubTab}
+              showSeating={store.eventHubShowSeating}
+              onToggleSeating={store.setEventHubShowSeating}
               onSaveGuest={store.saveGuest}
               onDeleteGuest={store.deleteGuest}
               onAddRegistryItem={store.addRegistryItem}
@@ -256,8 +318,8 @@ export default function App() {
               className={`mobile-nav-btn ${store.selectedCoupleTab === idx ? 'active' : ''}`}
               onClick={() => store.setSelectedCoupleTab(idx)}
             >
-              <Icon size={19} />
-              <span>{tab.label.split(' ')[0]}</span>
+              <Icon size={18} />
+              <span>{tab.mobileLabel}</span>
             </button>
           );
         })}
@@ -268,31 +330,60 @@ export default function App() {
   );
 }
 
-function DemoRibbon({
+function TopRibbon({
   mode,
+  isDemo,
+  coupleLabel,
+  darkMode,
+  onToggleDarkMode,
   onSwitchMode,
-  onReset
+  onReset,
+  onSignOut
 }: {
   mode: 'COUPLE' | 'VENDOR';
+  isDemo: boolean;
+  coupleLabel?: string;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
   onSwitchMode: () => void;
   onReset: () => void;
+  onSignOut: () => void;
 }) {
   return (
-    <div className="demo-ribbon">
-      <div className="demo-ribbon-left">
-        <Sparkles size={15} />
-        <span>
-          Modo Demo Interactivo — {mode === 'COUPLE' ? 'Emma & Liam (Provo, UT)' : 'Portal Proveedor B2B'}
+    <header className={`top-ribbon ${isDemo ? 'is-demo' : ''}`}>
+      <div className="top-ribbon-left">
+        <Sparkles size={14} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {isDemo ? 'Demo' : 'Studio'} —{' '}
+          {mode === 'COUPLE' ? coupleLabel ?? 'Emma & Liam' : 'Vendor Portal B2B'}
         </span>
       </div>
-      <div className="demo-ribbon-actions">
-        <button type="button" className="btn btn-outline btn-sm" onClick={onSwitchMode}>
-          {mode === 'COUPLE' ? 'Ver Portal Proveedor' : 'Ver Portal Pareja'}
+      <div className="top-ribbon-actions">
+        <button type="button" className="btn btn-outline btn-xs" onClick={onSwitchMode}>
+          {mode === 'COUPLE' ? 'Vendor Portal' : 'Couple Mode'}
         </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onReset}>
-          <RotateCcw size={13} /> Reiniciar Demo
+        <button type="button" className="btn btn-ghost btn-xs" onClick={onReset} title="Reset demo data">
+          <RotateCcw size={13} /> Reset Demo
+        </button>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm mobile-only"
+          onClick={onToggleDarkMode}
+          aria-label="Toggle theme"
+          title={darkMode ? 'Light Atelier' : 'Candlelit Dark'}
+        >
+          {darkMode ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm mobile-only"
+          onClick={onSignOut}
+          aria-label="Welcome Screen"
+          title="Welcome Screen"
+        >
+          <LogOut size={15} />
         </button>
       </div>
-    </div>
+    </header>
   );
 }
